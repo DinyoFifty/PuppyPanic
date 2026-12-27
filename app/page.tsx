@@ -83,7 +83,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   return ()=>clearTimeout(timer)
  },[serverNotice])
  const [prefs,setPrefs]=useState<Options>(()=>options())
- const [animations,setAnimations]=useState({cards:true,ui:true})
+ const [animations,setAnimations]=useState({cards:false,ui:true})
  const reduce=useSyncExternalStore(watchReducedMotion,()=>!!reduced&&reduced.matches,()=>false)
  const cardMotion=prefs.motion&&animations.cards&&!reduce
  const uiMotion=prefs.motion&&animations.ui&&!reduce

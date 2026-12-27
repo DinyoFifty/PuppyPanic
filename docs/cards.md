@@ -183,7 +183,8 @@ on a cold connection or playback is blocked.
 In Home Settings, Visual Effects is the synced master. Card Animation controls
 scenes, the deck reflection and card movement. UI Animation controls button
 effects, switches, counters and other interface motion. Each guest's browser
-remembers both choices separately, defaulting to on. Turning off the master
+remembers both choices separately. Card Animation defaults to off and UI
+Animation defaults to on. Turning off the master
 or requesting reduced motion keeps the original artwork and suppresses both
 kinds of motion without changing the saved choices.
 

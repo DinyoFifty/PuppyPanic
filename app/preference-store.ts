@@ -36,7 +36,7 @@ export class PreferenceStore{
  }
  // Local to this guest and browser. Only the master belongs in the synced options.
  get animations():AnimationChoices{
-  return {cards:read(this.animationKeys.cards)!=='0',ui:read(this.animationKeys.ui)!=='0'}
+  return {cards:read(this.animationKeys.cards)==='1',ui:read(this.animationKeys.ui)!=='0'}
  }
  // If both reads fail, preserve the existing seat's rules on rejoin.
  get reactions(){return this.loaded?this.value.reactions:undefined}
