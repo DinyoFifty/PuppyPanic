@@ -2,7 +2,7 @@
 import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
-import {bindDialogFocus,containDialogScroll} from './input'
+import {bindDialogFocus,bindPreviewClose,containDialogScroll} from './input'
 
 type Layer={root:HTMLDialogElement;priority:number;locksPage:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
@@ -127,7 +127,10 @@ function sync(){
  root.addEventListener('wheel',containDialogScroll,{passive:false})
  root.addEventListener('touchmove',containDialogScroll,{passive:false})
  const releaseFocus=bindDialogFocus(root,()=>active===next)
+ const previewClose=root.querySelector<HTMLButtonElement>('.modal:has(> .readingCard) > .modalHead > button')
+ const releaseClose=previewClose&&bindPreviewClose(root,previewClose)
  releaseLayer=()=>{
+  releaseClose?.()
   releaseFocus()
   root.removeEventListener('wheel',containDialogScroll)
   root.removeEventListener('touchmove',containDialogScroll)

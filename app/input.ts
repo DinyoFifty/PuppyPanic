@@ -126,6 +126,36 @@ export function sliderEvents(setValue:(value:number)=>void,thumb:number){
  return {onPointerDown:drag,onPointerMove:drag,onChange:(e:ChangeEvent<HTMLInputElement>)=>setValue(e.currentTarget.valueAsNumber)}
 }
 
+// A short card sheet prevents touchmove to contain scrolling. That can
+// suppress the browser's click even when the finger stays on the X.
+export function bindPreviewClose(root:HTMLDialogElement,button:HTMLButtonElement){
+ const events=new AbortController(),{signal}=events
+ let start:Touch|undefined
+ function staysOnButton(point:Touch){
+  return start&&point.identifier===start.identifier&&
+   Math.hypot(point.clientX-start.clientX,point.clientY-start.clientY)<=22&&
+   button.contains(document.elementFromPoint(point.clientX,point.clientY))
+ }
+ // A second finger may touch another part of the sheet and lift first.
+ root.addEventListener('touchstart',e=>{
+  start=e.touches.length===1&&e.composedPath().includes(button)?e.touches[0]:undefined
+ },{capture:true,passive:true,signal})
+ root.addEventListener('scroll',()=>{start=undefined},{capture:true,passive:true,signal})
+ button.addEventListener('touchmove',e=>{
+  if(e.touches.length!==1||!staysOnButton(e.touches[0]))start=undefined
+ },{passive:true,signal})
+ button.addEventListener('touchcancel',()=>{start=undefined},{passive:true,signal})
+ button.addEventListener('touchend',e=>{
+  const tap=!e.touches.length&&e.changedTouches.length===1&&staysOnButton(e.changedTouches[0])
+  start=undefined
+  if(!tap||!e.cancelable||e.defaultPrevented)return
+  // Consume the compatibility click before the board becomes interactive.
+  e.preventDefault()
+  if(e.defaultPrevented)button.click()
+ },{passive:false,signal})
+ return ()=>events.abort()
+}
+
 // Short sheets and the backdrop have no scroll range to contain a gesture.
 export function containDialogScroll(e:WheelEvent|TouchEvent){
  const root=e.currentTarget

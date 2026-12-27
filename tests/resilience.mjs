@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {bindDialogFocus,containDialogScroll,depthThumb,sliderEvents,guardClicks,showPress,stopRepeat} from '../app/input.ts'
+import {bindDialogFocus,bindPreviewClose,containDialogScroll,depthThumb,sliderEvents,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor,keyboardFrame} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,revealHandPrompt,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
@@ -89,6 +89,39 @@ test('Volume snaps to 5% steps and keeps native keyboard changes',()=>{
  assert.deepEqual(values,[25,65,100,95])
 })
 
+test('Preview X accepts an in-button drift once and ignores swipes, cancellation and stale releases',()=>{
+ env()
+ const icon={}
+ let closed=0
+ document.elementFromPoint=x=>x>=0&&x<44?icon:null
+ const button=Object.assign(new EventTarget(),{contains:el=>el===icon,click:()=>closed++})
+ const root=new EventTarget()
+ const dispose=bindPreviewClose(root,button)
+ function touch(type,x=22,id=1,cancelable=true){
+  const point={identifier:id,clientX:x,clientY:22}
+  const target=type==='start'?root:button
+  return target.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable}),{
+   composedPath:()=>[button,root],
+   touches:type==='end'?[]:[point],changedTouches:[point]
+  }))
+ }
+ touch('start');touch('move',38)
+ assert.equal(touch('end',38),false,'consume the native click before revealing the board')
+ assert.equal(closed,1)
+ touch('end')
+ touch('start');touch('cancel');touch('end')
+ touch('start');touch('move',46);touch('end')
+ touch('start',5);touch('move',36);touch('end',5)
+ touch('start');touch('end',45)
+ touch('start');touch('end',22,2)
+ touch('start');root.dispatchEvent(new Event('scroll'));touch('end')
+ touch('start')
+ root.dispatchEvent(Object.assign(new Event('touchstart'),{touches:[{},{}]}))
+ touch('end')
+ touch('start');touch('end',22,1,false)
+ touch('start');dispose();touch('end')
+ assert.equal(closed,1)
+})
 test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{
  env()
  const root={}
