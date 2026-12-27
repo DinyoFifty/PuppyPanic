@@ -300,7 +300,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  let uninterrupted=false
  let draggedButton=false,release:(()=>void)|undefined
  let coast:{until:number,time:number,y:number,speed:number}|undefined,peek:Animation|undefined
+ let outbound:{until:number,time:number,y:number,releaseY:number,end:number}|undefined
  function stopPeek(){
+  outbound=undefined
   coast=undefined
   if(!peek)return
   peek.onfinish=null
@@ -370,9 +372,28 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  }
  if(scroller===main){
   edge(lastOffset,false)
-  main.addEventListener('scroll',()=>{
+  main.addEventListener('scroll',e=>{
    const y=main.scrollTop
-   const movingUp=panY!==undefined&&y<lastOffset
+   // WebKit can reverse momentum without delivering another touch sequence.
+   // A coalesced jump to zero needs continued travel after release or
+   // a fast return spanning at least one frame. Ignore instant resets.
+   if(outbound){
+    const {until,time,y:previous,releaseY,end}=outbound
+    const limit=main.scrollHeight-main.clientHeight
+    const elapsed=e.timeStamp-time
+    const speed=(previous-y)/Math.max(8,elapsed)
+    const reset=y===0&&previous-releaseY<deadZone&&(elapsed<16||speed<=.3)
+    if(e.timeStamp>until||Math.abs(limit-end)>1||y>limit||reset){
+     outbound=undefined
+    }else if(y<previous){
+     if(canTrack())coast={until:e.timeStamp+coastMs,time:e.timeStamp,y,speed}
+     outbound=undefined
+    }else if(y>previous){
+     outbound.y=y
+     outbound.time=e.timeStamp
+    }
+   }
+   const movingUp=(panY!==undefined||!!coast)&&y<lastOffset
    edge(y,movingUp||towardTop&&y<=lastOffset)
   },options)
  }
@@ -579,6 +600,13 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
    clear()
    coast={until:e.timeStamp+coastMs,time:e.timeStamp,y:scroller.scrollTop,speed:flick.speed}
    showPeek(e.timeStamp,flick.stretch)
+   return
+  }
+  if(scroller===main&&flick&&start.vertical&&flick.speed<0&&e.timeStamp-flick.time<100&&
+     last.clientY<=flick.y&&last.clientY<start.clientY-deadZone&&canTrack()){
+   const y=main.scrollTop,end=main.scrollHeight-main.clientHeight
+   clear()
+   if(y>=0&&y<=end)outbound={until:e.timeStamp+coastMs,time:e.timeStamp,y,releaseY:y,end}
    return
   }
   if(!start.peak||!available())return cancel()

@@ -121,8 +121,10 @@ Every visible card can play, including partially visible cards during
 scrolling, cards visible around prompts, the prompt itself, badges, lobby switches
 and history rows. Dragging lifts the original face without cloning the
 video. Scrolling a ready card out of view pauses it on its sharp frame.
-Returning to that card resumes the same video without a small preview or
-a new download. At most 16 paused players stay mounted, and only while
+Quick reversals resume the same video without a small preview or a new
+download. On mobile WebKit, 2.5 seconds after the last batch of pauses,
+offscreen players release their video elements and retain their positions.
+At most 16 paused players stay mounted, and only while
 the total stays within 24. Visible cards always play, even above 24.
 Older cards keep their place in the clip. Removing a card releases its
 player, and hiding the tab or disabling motion releases every player.

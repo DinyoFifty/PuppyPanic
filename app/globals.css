@@ -331,7 +331,9 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
    together while scrolling, without clipping shadows or the lifted hand. */
 :where(.face,.back){contain:layout paint}
 :where(.face,.back):has(.cardMotion){transform:translateZ(0)}
-.face>.cardArt,.back>.backArt{content-visibility:auto}
+/* Keep the print paintable even before IntersectionObserver delivers a
+   returning card. Skipping this subtree also hides the fallback image. */
+.face>.cardArt,.back>.backArt{content-visibility:visible}
 .historyScroll,.extraList{contain:layout paint}
 .face .cardArt{background-color:var(--inkColor)}
 .backArt{background-color:#132871}

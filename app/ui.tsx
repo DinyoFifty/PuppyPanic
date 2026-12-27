@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 'use client'
-import {lazy,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {lazy,memo,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import type {DiscardSlot} from './card-motion'
@@ -647,7 +647,9 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
  const file=faceArt(k,revive??set.revive,set.edition+offset)
  return <CardImage key={file} file={file}/>
 }
-function CardImage({file,back}:{file:string;back?:BackKind}){
+// Turn updates change availability and labels more often than the artwork.
+// Keep the image and its ref untouched when the print and art context agree.
+const CardImage=memo(function CardImage({file,back}:{file:string;back?:BackKind}){
  const {futureArt,preview,motion,discard}=useContext(ArtContext)
  const extra=file==='setup/extra-puppies.webp'
  const animate=useCallback((node:HTMLSpanElement|null)=>{
@@ -691,7 +693,7 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
    }} onLoad={e=>settlePrint(e.currentTarget)}
    onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
  </picture></span>
-}
+})
 export function Face({k,revive,marked=false,offset=0}:{k:Key;revive:boolean;marked?:boolean;offset?:number}){
  const {name,badge,caption}=cardPrint(k,revive)
  return <span className="face" data-card={k} role="img" aria-label={name+(marked?' · marked':'')} style={css({'--inkColor':inks[k]})}>

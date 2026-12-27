@@ -20,6 +20,8 @@ const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
 // Keep scroll work proportional to the visible hand, even with a long history.
 const inView=new Set<Print>()
 const parked=new Set<Print>()
+const mobileWebKit=typeof CSS!=='undefined'&&CSS.supports('-webkit-touch-callout','none')
+let trimTimer:number|undefined
 type Clip={source:Blob;movie:Blob}
 const clips=new Map<string,Promise<Clip>>()
 const reduced=typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -110,6 +112,8 @@ function cancelListWait(){
 function stop(){
  if(frame!==undefined)cancelAnimationFrame(frame)
  frame=undefined
+ window.clearTimeout(trimTimer)
+ trimTimer=undefined
  cancelListWait()
  for(const p of prints.values())release(p)
 }
@@ -187,12 +191,16 @@ function update(){
  frame=undefined
  if(blocked())return stop()
  const active=visiblePrints(inView,paper)
+ let newlyParked=false
  if(!starts.size&&active.size)warmStarts()
  for(const [p,player] of players){
   if(active.has(p)){
    if(parked.delete(p))player.resume()
   }else if(!parked.has(p)){
-   if(p.node.isConnected&&player.pause())parked.add(p)
+   if(p.node.isConnected&&player.pause()){
+    parked.add(p)
+    newlyParked=true
+   }
    else release(p)
   }
  }
@@ -200,6 +208,15 @@ function update(){
  for(const p of parked){
   if(parked.size<=limit)break
   release(p)
+ }
+ // Keep the live frame for rapid reversals. Once scrolling settles, let
+ // iOS reclaim offscreen decoders. release() saves the clip position.
+ if(mobileWebKit&&newlyParked){
+  window.clearTimeout(trimTimer)
+  trimTimer=window.setTimeout(()=>{
+   trimTimer=undefined
+   for(const p of parked)if(!p.visible)release(p)
+  },2500)
  }
  // Resume parked frames immediately. Spread cold decoder starts over
  // paints, giving a new discard or a short-lived prompt first priority.
@@ -332,15 +349,41 @@ export function showFrame(video:HTMLVideoElement){
  video.onwaiting=video.onseeking=recover
 }
 
+// These silent clips run at 1x. Sleep through the early passes, then use
+// the media clock for the handoff, even after a pause or a buffering delay.
+export function watchLoopBoundary(video:HTMLVideoElement,entrance:number,cycle:number,near:(boundary:number,remaining:number)=>void){
+ let wake:ReturnType<typeof setTimeout>|undefined
+ function check(){
+  if(video.seeking||video.paused)return
+  const boundary=entrance+(video.duration-entrance)*cycle/passes
+  const remaining=boundary-video.currentTime
+  if(!Number.isFinite(remaining))return
+  if(remaining>2){
+   video.ontimeupdate=null
+   wake=setTimeout(()=>{video.ontimeupdate=check},(remaining-1.5)*1000)
+  }else if(remaining>0&&remaining<.8){
+   video.ontimeupdate=null
+   near(boundary,remaining)
+  }
+ }
+ video.ontimeupdate=check
+ return ()=>{
+  clearTimeout(wake)
+  video.ontimeupdate=null
+ }
+}
+
 function start(p:Print){
  const entrance=loopStarts[p.file]??0
  let video=player(entrance),standby:HTMLVideoElement|undefined
  const events=new AbortController(),{signal}=events
  opening(p)
  let src:string|undefined,timer:number|undefined
- let copies=1,leadMs=0
+ let cancelLoop:(()=>void)|undefined
+ let copies=1,leadMs=0,pauses=0
  function dispose(){
   events.abort()
+  cancelLoop?.()
   window.clearTimeout(timer)
   if(standby)detach(standby)
   if(src){
@@ -359,7 +402,12 @@ function start(p:Print){
   release(p)
  }
  function pause(){
-  if(standby||!video.classList.contains('playing')||video.readyState<2||video.seeking||video.ended)return false
+  if(standby||!src||video.ended)return false
+  // A quick reversal can take a hand card offscreen before its first paint.
+  // Keep that decoder in the same bounded pool as ready frames. The native
+  // frame callback sleeps while paused and wakes on the next play().
+  if(!video.classList.contains('playing')&&typeof video.requestVideoFrameCallback!=='function')return false
+  pauses++
   video.pause()
   return true
  }
@@ -376,11 +424,8 @@ function start(p:Print){
  // Spread the work across cycles and leave the old loop running on failure.
  function continueLoop(){
   const cycle=passes-4+handoff++%4
-  video.ontimeupdate=()=>{
-   const boundary=entrance+(video.duration-entrance)*cycle/passes
-   const remaining=boundary-video.currentTime
-   if(!(remaining>0&&remaining<.8)||!src||video.seeking||video.paused)return
-   video.ontimeupdate=null
+  cancelLoop=watchLoopBoundary(video,entrance,cycle,(boundary,remaining)=>{
+   if(!src||signal.aborted)return
    const next=standby=player(entrance)
    function cancel(){
     if(standby!==next)return
@@ -413,7 +458,7 @@ function start(p:Print){
     }
     void next.play().then(swap,cancel)
    },Math.max(0,remaining*1000-leadMs))
-  }
+  })
  }
  function play(media:Clip){
   if(signal.aborted)return
@@ -431,7 +476,7 @@ function start(p:Print){
    if(movie===source)return failed()
    // A decoder that rejects the extended index gets the original movie.
    window.clearTimeout(timer)
-   video.ontimeupdate=null
+   cancelLoop?.()
    if(standby)detach(standby)
    standby=undefined
    media.movie=source
@@ -463,8 +508,9 @@ function start(p:Print){
     if(p.lead)requestAnimationFrame(()=>{if(valid())clearOpening(p)})
    })
   }
+  const startedAt=pauses
   void video.play().catch(error=>{
-   if(signal.aborted||src!==url)return
+   if(signal.aborted||src!==url||(error.name==='AbortError'&&startedAt!==pauses))return
    if(error.name==='NotAllowedError'){
     autoplayBlocked=true
     stop()
@@ -552,7 +598,7 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
     if(frame!==undefined)cancelAnimationFrame(frame)
     update()
    }
-  },{threshold:.001})
+  },{threshold:[0,.001]})
   sheets=new MutationObserver(checkSheet)
   sheets.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']})
   checkSheet()

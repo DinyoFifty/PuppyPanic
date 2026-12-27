@@ -4,8 +4,18 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,whenPainted} from '../app/card-motion.ts'
+import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,watchLoopBoundary,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
+// Art manifests, URLs and compact clip lookups all use forward slashes.
+const artPaths=patterns=>globSync(patterns).map(file=>file.replaceAll('\\','/'))
+
+test('Returning cards keep their print paintable before the decoder resumes',()=>{
+ const css=readFileSync('app/globals.css','utf8')
+ assert.match(css,/\.face>\.cardArt,\.back>\.backArt\{content-visibility:visible\}/)
+ assert.match(css,/\.cardMotion\{opacity:0\}/)
+ assert.match(css,/\.cardMotion\.playing\{opacity:1\}/)
+})
+
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -46,7 +56,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
- assert.deepEqual(files.map(f=>f.parentPath+'/'+f.name).sort(),
+ assert.deepEqual(files.map(f=>f.parentPath.replaceAll('\\','/')+'/'+f.name).sort(),
   [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt','public/licenses/qrcode.react.txt'].sort(),'missing or orphan asset')
  const qrNotice=readFileSync('public/licenses/qrcode.react.txt','utf8')
  assert(qrNotice.startsWith(readFileSync('node_modules/qrcode.react/LICENSE','utf8')))
@@ -86,7 +96,7 @@ test('Card motion follows the visible print, including aliases and both blind po
  assert.equal(motionPath(faceArt('zombie',false)),motionPath(faceArt('defuse')))
  for(const kind of ['duel','god','devil'])assert.equal(motionPath(backArt[kind]),'./motion/duel.mp4')
  const files=[...fronts,backArt.duel].map(print=>'app/'+motionPath(print).slice(2))
- assert.deepEqual(files.sort(),globSync('app/motion/**/*').sort())
+ assert.deepEqual(files.sort(),artPaths('app/motion/**/*').sort())
  const hashes=new Set()
  for(const file of files){
   const bytes=readFileSync(file)
@@ -104,7 +114,7 @@ test('Compact prints never upscale at selection and preserve every source frame 
  assert(fitsCompact(80,112,3))
  assert(fitsCompact(119,167,2))
  for(const [w,h] of [[84,112],[80,117],[0,0]])assert(!fitsCompact(w,h,3))
- const originals=globSync('app/motion/*.mp4')
+ const originals=artPaths('app/motion/*.mp4')
  assert.equal(globSync('app/compact/*.mp4').length,originals.length)
  for(const file of originals){
   const full=readFileSync(file),small=readFileSync(file.replace('/motion/','/compact/'))
@@ -125,7 +135,7 @@ test('Every loop repeats its timeline without copying the video payload',async()
  const unknown=new Blob(['unsupported layout'])
  assert.equal(await extendedClip(unknown),unknown)
  assert.deepEqual(loopStarts,{'cards/hipBat.webp':4.6})
- for(const file of globSync('app/motion/*.mp4')){
+ for(const file of artPaths('app/motion/*.mp4')){
   const bytes=readFileSync(file)
   const mark=loopStarts[file.replace('app/motion/','cards/').replace('.mp4','.webp')]??0
   const movie=await extendedClip(new Blob([bytes]),mark)
@@ -270,6 +280,42 @@ test('Playback alone cannot remove the preview before a usable frame arrives',()
  assert.equal(callback,undefined)
 })
 
+test('Loop checks sleep until needed, follow playback after pauses and cancel on disposal',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const video={duration:52,currentTime:4,paused:false,seeking:false}
+ const calls=[]
+ // 4 s entrance + 12 passes of 3 s. Handoff is due at media time 40.
+ const watch=()=>watchLoopBoundary(video,4,12,(...args)=>calls.push(args))
+ const cancel=watch()
+ video.ontimeupdate()
+ assert.equal(video.ontimeupdate,null)
+ t.mock.timers.tick(34499)
+ assert.equal(video.ontimeupdate,null)
+ video.paused=true
+ video.currentTime=34
+ t.mock.timers.tick(1)
+ video.ontimeupdate()
+ video.paused=false
+ video.ontimeupdate()
+ assert.equal(video.ontimeupdate,null)
+ t.mock.timers.tick(4500)
+ video.currentTime=39.5
+ video.seeking=true
+ video.ontimeupdate()
+ assert.deepEqual(calls,[])
+ video.seeking=false
+ video.ontimeupdate()
+ assert.deepEqual(calls,[[40,.5]])
+ assert.equal(video.ontimeupdate,null)
+ cancel()
+ video.currentTime=0
+ const dispose=watch()
+ video.ontimeupdate()
+ dispose()
+ t.mock.timers.tick(60000)
+ assert.equal(video.ontimeupdate,null)
+})
+
 test('Scroll and open prompts keep every intersecting card active, including duplicates',()=>{
  const row=surface=>({visible:true,node:{isConnected:true,closest:q=>q==='dialog'&&surface==='prompt'?{}:null}})
  const hand=Array.from({length:18},()=>row('hand')),prompt=Array.from({length:5},()=>row('prompt'))
@@ -299,7 +345,7 @@ test('Only cards entirely behind opaque paper park, including during prompt and 
 
 test('Preview crops cover every public print exactly once, including the shared blind back',()=>{
  const {w,h,width,height,pad,cells,size}=printGrid()
- const files=globSync('public/{cards,backs,setup}/*.webp').map(file=>file.slice('public/'.length))
+ const files=artPaths('public/{cards,backs,setup}/*.webp').map(file=>file.slice('public/'.length))
  assert.deepEqual(cells.map(c=>c.file).sort(),files.sort())
  assert.equal(cells.filter(c=>c.file===backArt.duel).length,1)
  assert.equal(new Set(cells.map(c=>c.position)).size,cells.length)
@@ -317,7 +363,7 @@ test('Preview crops cover every public print exactly once, including the shared 
 test('Published text and asset names stay free of external marks and affiliation claims',()=>{
  const banned=/exploding[\W_]*kittens?|here[\W_]*be[\W_]*kittens?|the[\W_]*oatmeal|explodi\.ng|\bofficial(?:ly)?\s+(?:game|app|edition|partner|licensed|endorsed|exploding)|\b(?:affiliated with|endorsed by|licensed by|in partnership with)\b/i
  for(const sample of ['exploding-kittens.png','https://explodi.ng','officially licensed'])assert.match(sample,banned)
- const sources=globSync(['{app,game,worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','README.md'])
+ const sources=artPaths(['{app,game,worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','README.md'])
  assert(sources.includes('app/ui.tsx') && sources.includes('app/main.tsx'))
  for(const file of sources)assert(!banned.test(readFileSync(file,'utf8')),'check marks in '+file)
  for(const file of globSync('public/**/*'))assert.doesNotMatch(file,banned)

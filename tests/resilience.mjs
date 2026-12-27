@@ -2499,6 +2499,76 @@ test('Safari hands the top edge to the puppy before a flick lands and restores b
  assert.equal(peeks,1)
 })
 
+test('Safari can reverse a released pan without another touch and still peek once',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ const fire=env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:false})
+ let peeks=0,blocked=false
+ const board=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:945,clientHeight:635,clientWidth:393,
+  closest:()=>null,matches:()=>false,querySelector:()=>blocked?board:null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}},animate(){
+  assert.equal(puppy.dataset.peek,'')
+  assert.equal(puppy.dataset.scrolled,undefined)
+  peeks++
+  return {cancel(){}}
+ }}
+ const unexpected=()=>assert.fail('momentum must never request a reload or feedback')
+ t.after(bindBoardPull(board,puppy,unexpected,unexpected))
+ function event(type,time,y){
+  const point={identifier:1,clientX:254,clientY:y}
+  const e=Object.assign(new Event(type),{touches:type==='touchend'?[]:[point],changedTouches:[point]})
+  Object.defineProperty(e,'timeStamp',{value:time})
+  board.dispatchEvent(e)
+ }
+ function scroll(y,time){
+  board.scrollTop=y
+  event('scroll',time)
+  assert.equal(board.scrollTop,y)
+ }
+ function release(end=105,peak=192){
+  scroll(0,0)
+  event('touchstart',1,476)
+  event('touchmove',55,427)
+  scroll(49,80)
+  event('touchmove',100,378)
+  scroll(69,103)
+  event('touchend',end,378)
+  if(peak)scroll(peak,282)
+ }
+ release(105,69);scroll(0,400) // Too slow without further travel.
+ release(105,0);scroll(0,106) // Instant reset.
+ release(250);scroll(130,340);scroll(0,450)
+ release();blocked=true;scroll(140,320)
+ assert.equal(puppy.dataset.scrolled,'')
+ blocked=false;scroll(0,450)
+ release();scroll(340,300);scroll(310,340);scroll(0,500)
+ release();scroll(140,900);scroll(0,1000)
+ release();await fire('pointerdown');scroll(130,340);scroll(0,450)
+ release();board.scrollHeight=850;scroll(130,340);scroll(0,450)
+ board.scrollHeight=945
+ assert.equal(peeks,0)
+ release()
+ board.clientHeight++
+ scroll(152,320)
+ assert.equal(puppy.dataset.scrolled,undefined)
+ scroll(40,400)
+ scroll(0,450)
+ scroll(0,460)
+ assert.equal(peeks,1)
+ assert.equal(puppy.dataset.pull,undefined)
+ release();scroll(-20,490);scroll(0,540)
+ assert.equal(peeks,2)
+ release();scroll(0,450)
+ assert.equal(peeks,3)
+ release();scroll(150,282);scroll(0,410)
+ assert.equal(peeks,4)
+ release(105,0);scroll(0,273) // WebKit coalesced all intermediate scroll events.
+ assert.equal(peeks,5)
+})
+
 test('Safari keeps the native spring through the return from bottom overscroll',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()

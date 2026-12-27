@@ -146,7 +146,8 @@ function dragHarness(t){
 
 test('Touch reorder lifts at 180 ms, while taps and early swipes remain native',t=>{
  t.mock.timers.enable({apis:['setTimeout']})
- const {Tile}=dragHarness(t)
+ const harness=dragHarness(t)
+ const {Tile}=harness
  const rack=new Tile(),other=new Tile(),moves=[]
  other.offsetLeft=100
  rack.querySelectorAll=()=>[rack,other]
@@ -169,11 +170,17 @@ test('Touch reorder lifts at 180 ms, while taps and early swipes remain native',
   touch('start')
   t.mock.timers.tick(179)
   assert.equal(rack.dataset.arranging,undefined)
+  assert.equal(harness.reads,0)
   t.mock.timers.tick(1)
   assert(rack.classes.has('handFloat'))
   assert.equal(touch('move',140),false)
   assert.equal(touch('end',140),false)
   assert.deepEqual(moves,[[0,1]])
+  rack.querySelectorAll=()=>[rack]
+  touch('start')
+  t.mock.timers.tick(180)
+  assert(rack.dispatchEvent(new Event('contextmenu',{cancelable:true})))
+  assert(touch('end'))
  }finally{drag.dispose()}
 })
 

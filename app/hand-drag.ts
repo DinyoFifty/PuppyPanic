@@ -99,11 +99,21 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   })
  }
  function lift(s:Gesture){
-  if(g!==s||!s.card.isConnected)return
+  if(g!==s)return
+  if(!s.card.isConnected)return finish()
+  // Native swipes and taps never need a hand snapshot or a layout read.
+  const cards=Array.from(rack.querySelectorAll<HTMLButtonElement>('.inhand'))
+  const from=cards.indexOf(s.card)
+  if(cards.length<2||from<0)return finish()
+  const rect=s.card.getBoundingClientRect()
+  s.cards=cards
+  s.from=s.to=from
+  s.gripX=s.startX-rect.left
+  s.gripY=s.startY-rect.top
   // Lift the live face in place. The button reserves its original slot and
   // the movie keeps its decoder, time and object URL throughout the drag.
   const face=s.card.querySelector<HTMLElement>('.face')
-  if(!face)return
+  if(!face)return finish()
   s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
   const width=face.getBoundingClientRect().width
   s.card.style.height=s.card.offsetHeight+'px'
@@ -148,12 +158,9 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const card=target instanceof Element?target.closest<HTMLButtonElement>('.inhand'):null
   if(!card||g)return
   dropPoint=undefined
-  const cards=Array.from(rack.querySelectorAll<HTMLButtonElement>('.inhand'))
-  const from=cards.indexOf(card)
-  if(cards.length<2||from<0)return
-  const rect=card.getBoundingClientRect(),x=point.clientX,y=point.clientY
-  const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:x-rect.left,gripY:y-rect.top,
-   cards,from,to:from,centers:[],fraction:0,paintedX:x,tilt:0}
+  const x=point.clientX,y=point.clientY
+  const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:0,gripY:0,
+   cards:[],from:-1,to:-1,centers:[],fraction:0,paintedX:x,tilt:0}
   g=s
   if(touch)s.timer=window.setTimeout(()=>lift(s),180)
  }

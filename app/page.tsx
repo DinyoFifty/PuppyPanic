@@ -33,7 +33,7 @@ function watchReducedMotion(update:()=>void){
  reduced.addEventListener('change',update)
  return()=>reduced.removeEventListener('change',update)
 }
-const fastReadMs=1200
+const fastSocketMs=1200
 const puppyReload=takeBoardReload()
 function savedVolume(){
  const raw=read('volume')
@@ -301,7 +301,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
-   const reply=polling?await channel?.read(body,pollTimeout?fastReadMs:undefined,ctl.signal):undefined
+   const reply=polling?await channel?.read(body,pollTimeout?fastSocketMs:undefined,ctl.signal):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
    const timer=setTimeout(()=>{
     if(!ctl.signal.aborted)void telemetry.report('fetch.timeout')
@@ -823,9 +823,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    try{
     if((recover||!lock.current)&&!document.hidden){
      requestedVersion=0
-     // All fast-forward tiers use the same recovery budget for a stalled read.
+     // Give the fallback HTTP read its own budget on a slow link. The socket
+     // still fails over quickly, and a superseded read is aborted immediately.
      const fastPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier
-     const pollTimeout=fastPoll?(failures?4500:fastReadMs):undefined
+     const pollTimeout=fastPoll?(failures?4500:2500):undefined
      const rejoin=recover&&!old.spectator
      const data=await request(rejoin?{action:'rejoin',code:old.code,leaseEpoch:old.leaseEpoch,prefs:preferences.current?.reactions}:
       {code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
