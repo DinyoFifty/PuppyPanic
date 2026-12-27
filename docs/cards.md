@@ -110,8 +110,10 @@ The 53 face animations and the shared duel back in `app/motion/` use silent
 H.264 at 320 × 448 and 30 fps with metadata before the video data.
 Run `node scripts/compact-motion.mjs` with FFmpeg and ffprobe after changing
 a movie. This updates the 250 × 350 versions in `app/compact/` at the same
-frame rate. A new player uses one of these only when both dimensions fit
-at the current pixel density. Resizing and dragging keep the same player.
+frame rate. A new player uses one of these when both dimensions fit
+at the current pixel density. Hand thumbnails at 2.5× density or higher
+can use them up to 275 × 386 device pixels, including layout rounding.
+Larger previews keep the full movie. Resizing and dragging keep the same player.
 The full-size movie remains available if the smaller file fails to load.
 The regular back uses a diagonal CSS reflection. The setup-only Extra
 Puppies cover animates the two stars beside the mask.
@@ -128,6 +130,9 @@ At most 16 paused players stay mounted, and only while
 the total stays within 24. Visible cards always play, even above 24.
 Older cards keep their place in the clip. Removing a card releases its
 player, and hiding the tab or disabling motion releases every player.
+Active players check for a first paint and frame progress every four seconds.
+A stalled player retries once with a fresh decoder and the original clip.
+If recovery fails the static print remains usable. Paused players skip checks.
 Fully covered prints behind opaque paper dialogs pause the same way as
 offscreen prints. Translucent decisions and reaction trays do not hide them.
 The lobby glow, setup stars and waiting text rest together between passes.

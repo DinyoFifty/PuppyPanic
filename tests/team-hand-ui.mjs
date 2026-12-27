@@ -149,6 +149,12 @@ test('Touch reorder lifts at 180 ms, while taps and early swipes remain native',
  const harness=dragHarness(t)
  const {Tile}=harness
  const rack=new Tile(),other=new Tile(),moves=[]
+ const modes=[]
+ const listen=rack.addEventListener.bind(rack)
+ rack.addEventListener=(name,fn,options)=>{
+  if(name==='touchmove'||name==='touchend')modes.push(options.passive)
+  listen(name,fn,options)
+ }
  other.offsetLeft=100
  rack.querySelectorAll=()=>[rack,other]
  const drag=bindHandDrag(rack,(...move)=>moves.push(move),()=>{},()=>{})
@@ -176,6 +182,7 @@ test('Touch reorder lifts at 180 ms, while taps and early swipes remain native',
   assert.equal(touch('move',140),false)
   assert.equal(touch('end',140),false)
   assert.deepEqual(moves,[[0,1]])
+  assert.deepEqual(modes,[true,true,false,false,true,true])
   rack.querySelectorAll=()=>[rack]
   touch('start')
   t.mock.timers.tick(180)
@@ -202,6 +209,22 @@ test('A new swipe releases a held card even if the previous touchend was lost',t
   assert.equal(touch('touchmove',90),true)
   assert.equal(rack.dataset.arranging,undefined)
   assert(!rack.classes.has('handFloat'))
+  const pointer={pointerType:'mouse',pointerId:2,isPrimary:true,buttons:1,button:0,clientX:40,clientY:120}
+  rack.dispatchEvent(Object.assign(new Event('pointerdown'),pointer))
+  win.dispatchEvent(Object.assign(new Event('pointermove'),pointer,{clientX:60}))
+  assert(rack.classes.has('handFloat'))
+  touch('touchstart',140)
+  assert(!rack.classes.has('handFloat'))
+  assert(touch('touchmove',90))
+  touch('touchstart',140)
+  hold()
+  assert(rack.classes.has('handFloat'))
+  rack.dispatchEvent(Object.assign(new Event('touchmove'),{touches:[{identifier:0,clientX:160,clientY:80}]}))
+  assert(!rack.classes.has('handFloat'),'yield to a noncancelable native pan')
+  touch('touchstart',140)
+  hold()
+  rack.dispatchEvent(Object.assign(new Event('pointerdown'),pointer))
+  assert(!rack.classes.has('handFloat'),'a fresh mouse press clears a lost touchend')
  }finally{drag.dispose()}
 })
 

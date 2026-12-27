@@ -2194,6 +2194,22 @@ test('Safari toolbar resizing during a flick does not restore the previous offse
  board.scrollTop=0
  board.dispatchEvent(new Event('scroll'))
  assert.equal(board.scrollTop,0)
+ // A temporary bottom clamp can also occur mid-flick. Let momentum
+ // continue when the toolbar restores the scroll range.
+ board.scrollTop=220
+ await fire('touchmove')
+ board.clientHeight=900
+ board.scrollTop=160
+ await fire('resize')
+ board.clientHeight=714
+ await fire('resize')
+ assert.equal(board.scrollTop,160)
+ await fire('orientationchange')
+ board.scrollTop=345.5
+ board.dispatchEvent(new Event('scroll'))
+ board.scrollTop=345.25
+ board.dispatchEvent(new Event('scroll'))
+ assert.equal(board.scrollTop,345.25)
 })
 
 test('A flick that coasts to the top peeks once without arming, vibrating or refreshing',async t=>{

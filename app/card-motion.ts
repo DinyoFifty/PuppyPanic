@@ -4,8 +4,11 @@ import {extendedClip,loopStarts,passes} from './clip-loop.ts'
 const films=import.meta.env?import.meta.glob<string>('./motion/*.mp4',{eager:true,import:'default',query:'?url'}):{}
 const compact=import.meta.env?import.meta.glob<string>('./compact/*.mp4',{eager:true,import:'default',query:'?url'}):{}
 
-export function fitsCompact(width:number,height:number,ratio:number){
- return width>0&&height>0&&width*ratio<=250&&height*ratio<=350
+export function fitsCompact(width:number,height:number,ratio:number,hand=false){
+ // Allow modest scaling on dense hand thumbnails, including fractional
+ // layout pixels on 3x phones. Keep enlarged previews at native resolution.
+ const denseHand=hand&&ratio>=2.5
+ return width>0&&height>0&&width*ratio<=(denseHand?275:250)&&height*ratio<=(denseHand?386:350)
 }
 
 export function motionPath(print:string){
@@ -373,6 +376,29 @@ export function watchLoopBoundary(video:HTMLVideoElement,entrance:number,cycle:n
  }
 }
 
+// Sample the local blob's progress without scheduling per-frame JS. A
+// looping clock can land on the same time even when frames advanced.
+export function watchPlayback(video:HTMLVideoElement,stalled:()=>void){
+ function painted(){
+  const q=video.getVideoPlaybackQuality?.()
+  return q?.totalVideoFrames?q.totalVideoFrames-q.droppedVideoFrames:undefined
+ }
+ let time=video.currentTime,frames=painted(),playing=video.classList.contains('playing')
+ let timer=setTimeout(check,4000)
+ function check(){
+  const next=painted(),ready=video.classList.contains('playing')
+  // Give a transient seek or wait a full interval to paint again. Some
+  // engines report zero frames throughout, so fall back to their clock.
+  const advancing=next===undefined?video.currentTime!==time:next!==(frames??0)
+  if(!ready&&!playing||!advancing)return stalled()
+  time=video.currentTime
+  frames=next
+  playing=ready
+  timer=setTimeout(check,4000)
+ }
+ return ()=>clearTimeout(timer)
+}
+
 function start(p:Print){
  const entrance=loopStarts[p.file]??0
  let video=player(entrance),standby:HTMLVideoElement|undefined
@@ -380,9 +406,15 @@ function start(p:Print){
  opening(p)
  let src:string|undefined,timer:number|undefined
  let cancelLoop:(()=>void)|undefined
+ let cancelWatch:(()=>void)|undefined,recover:(()=>void)|undefined
+ function monitor(){
+  cancelWatch?.()
+  if(recover)cancelWatch=watchPlayback(video,recover)
+ }
  let copies=1,leadMs=0,pauses=0
  function dispose(){
   events.abort()
+  cancelWatch?.()
   cancelLoop?.()
   window.clearTimeout(timer)
   if(standby)detach(standby)
@@ -408,14 +440,19 @@ function start(p:Print){
   // frame callback sleeps while paused and wakes on the next play().
   if(!video.classList.contains('playing')&&typeof video.requestVideoFrameCallback!=='function')return false
   pauses++
+  cancelWatch?.()
   video.pause()
   return true
  }
  function resume(){
   // Do not seek or swap the video element. The paused frame is already
   // sharp, even if WebKit needs a moment to restart its decoder.
-  void video.play().catch(error=>{
-   if(!signal.aborted&&!parked.has(p)&&error.name!=='AbortError')failed()
+  const current=video
+  monitor()
+  void current.play().catch(error=>{
+   if(current!==video||signal.aborted||parked.has(p)||error.name==='AbortError')return
+   if(error.name==='NotAllowedError')failed()
+   else recover?.()
   })
  }
  players.set(p,{dispose,pause,resume})
@@ -429,6 +466,7 @@ function start(p:Print){
    const next=standby=player(entrance)
    function cancel(){
     if(standby!==next)return
+    window.clearTimeout(timer)
     detach(next)
     standby=undefined
    }
@@ -450,17 +488,21 @@ function start(p:Print){
       return
      }
      showFrame(next)
+     window.clearTimeout(timer)
      next.onerror=video.onerror
      detach(video)
      video=next
      standby=undefined
+     monitor()
      continueLoop()
     }
+    // A stalled play() promise may never reach the swap deadline.
+    timer=window.setTimeout(cancel,250)
     void next.play().then(swap,cancel)
    },Math.max(0,remaining*1000-leadMs))
   })
  }
- function play(media:Clip){
+ function play(media:Clip,retried=false){
   if(signal.aborted)return
   const {movie,source}=media
   const url=URL.createObjectURL(movie)
@@ -471,19 +513,27 @@ function start(p:Print){
   video.onwaiting=video.onseeking=null
   video.classList.remove('playing')
   video.src=url
-  const retry=()=>{
+  const retry=(stall=false)=>{
    if(signal.aborted||src!==url)return
-   if(movie===source)return failed()
-   // A decoder that rejects the extended index gets the original movie.
+   if(parked.has(p))return release(p)
+   if(retried||(!stall&&movie===source))return failed()
+   // Retry once on a fresh decoder. Keep other copies of the card playing
+   // and leave the shared clip intact if only this player stalled.
+   cancelWatch?.()
    window.clearTimeout(timer)
    cancelLoop?.()
    if(standby)detach(standby)
    standby=undefined
-   media.movie=source
+   if(video.readyState>=1)p.resumeAt=clipPosition(video.currentTime,video.duration,entrance,copies)
+   detach(video)
+   video=player(entrance)
+   if(!stall)media.movie=source
    URL.revokeObjectURL(url)
-   play(media)
+   play({movie:source,source},true)
   }
-  video.onerror=retry
+  video.onerror=()=>retry()
+  recover=()=>retry(true)
+  monitor()
   if(movie!==source)continueLoop()
   // Set the start before play. Seeking a playing movie during metadata
   // delivery can briefly discard the first decoded frame.
@@ -511,7 +561,7 @@ function start(p:Print){
   const startedAt=pauses
   void video.play().catch(error=>{
    if(signal.aborted||src!==url||(error.name==='AbortError'&&startedAt!==pauses))return
-   if(error.name==='NotAllowedError'){
+   if(error.name==='NotAllowedError'&&!retried){
     autoplayBlocked=true
     stop()
    }else retry()
@@ -569,7 +619,7 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
     if(!p)continue
     // Choose once on decoder start. Never swap a playing video on resize or drag.
     const {width,height}=entry.boundingClientRect
-    const path=fitsCompact(width,height,devicePixelRatio)&&motionPath(p.file)
+    const path=fitsCompact(width,height,devicePixelRatio,!!p.node.closest('.rack .inhand'))&&motionPath(p.file)
     p.small=path?compact[path.replace('./motion/','./compact/')]:undefined
     const visible=entry.isIntersecting&&entry.intersectionRatio>0
     if(p.visible===visible)continue

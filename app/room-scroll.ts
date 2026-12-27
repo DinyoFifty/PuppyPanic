@@ -180,10 +180,11 @@ export function preserveRoomScroll(el:HTMLElement){
    const end=Math.max(0,el.scrollHeight-height)
    // Toolbar resize can coincide with a flick reaching the top. If the
    // scroll range still exists, don't scroll back against that momentum.
-   const coasting=y===0&&end>0&&performance.now()<panUntil
+   const coasting=end>0&&performance.now()<panUntil
    if(!coasting&&(y===0||y===clamped||Math.abs(y-end)<1)){
     const target=Math.min(top,end)
-    if(target>y)el.scrollTop=target
+    // A fractional write can stop native deceleration on high-DPI screens.
+    if(target-y>=1)el.scrollTop=target
     clamped=target
     return
    }
@@ -628,7 +629,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   void refresh.then(settle,settle)
  },options)
- main.addEventListener('touchcancel',()=>{panY=undefined;cancel()},options)
+ main.addEventListener('touchcancel',()=>{panY=undefined;draggedButton=false;cancel()},options)
  window.addEventListener('orientationchange',cancel,options)
  window.addEventListener('pagehide',cancel,options)
  document.addEventListener('visibilitychange',cancel,options)

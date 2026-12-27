@@ -4,10 +4,11 @@ import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
 import {bindDialogFocus,containDialogScroll} from './input'
 
-type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
+type Layer={root:HTMLDialogElement;priority:number;locksPage:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
 let active:Layer|undefined,original:Element|null=null
 let restoreScroll:(()=>void)|undefined
+let releaseLayer:(()=>void)|undefined
 let tracking=false
 let backPending=false
 let scrollMode:ScrollRestoration|undefined
@@ -108,6 +109,8 @@ function sync(){
  if(active===next)return
  if(active){
   const el=active.root
+  releaseLayer?.()
+  releaseLayer=undefined
   const focused=document.activeElement
   if(trigger&&el.contains(trigger))active.focus=trigger
   else if(focused instanceof HTMLElement&&el.contains(focused))active.focus=focused
@@ -119,6 +122,16 @@ function sync(){
  if(!next)return
  const root=next.root,previous=next.focus
  root.showModal()
+ // Retire cancelable listeners and pending focus work as soon as another
+ // sheet takes over, even when the previous dialog stays mounted.
+ root.addEventListener('wheel',containDialogScroll,{passive:false})
+ root.addEventListener('touchmove',containDialogScroll,{passive:false})
+ const releaseFocus=bindDialogFocus(root,()=>active===next)
+ releaseLayer=()=>{
+  releaseFocus()
+  root.removeEventListener('wheel',containDialogScroll)
+  root.removeEventListener('touchmove',containDialogScroll)
+ }
  const box=root.firstElementChild as HTMLElement
  box.focus({preventScroll:true})
  box.scrollTop=next.scroll
@@ -135,23 +148,18 @@ export function Modal({title,close,children,dock,wide=false,collapseTitle=false,
  useLayoutEffect(()=>{
   const root=ref.current!
   const board=root.closest('main.play')
-  const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
+  const layer:Layer={root,priority,locksPage:!board&&!tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  root.addEventListener('wheel',containDialogScroll,{passive:false})
-  root.addEventListener('touchmove',containDialogScroll,{passive:false})
-  if(!board&&!tableSheet&&!restoreScroll)lockScroll()
-  const releaseFocus=bindDialogFocus(root,()=>active===layer)
+  if(layer.locksPage&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
-   releaseFocus()
-   root.removeEventListener('wheel',containDialogScroll)
-   root.removeEventListener('touchmove',containDialogScroll)
+   outside.current=null
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{
-    if(restoreScroll&&!layers.some(l=>!l.tableSheet)){
+    if(restoreScroll&&!layers.some(l=>l.locksPage)){
      restoreScroll()
      restoreScroll=undefined
     }

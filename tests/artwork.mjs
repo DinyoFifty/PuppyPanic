@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,watchLoopBoundary,whenPainted} from '../app/card-motion.ts'
+import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,watchLoopBoundary,watchPlayback,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 // Art manifests, URLs and compact clip lookups all use forward slashes.
 const artPaths=patterns=>globSync(patterns).map(file=>file.replaceAll('\\','/'))
@@ -110,7 +110,50 @@ test('Card motion follows the visible print, including aliases and both blind po
  assert.equal(hashes.size,54)
 })
 
-test('Compact prints never upscale at selection and preserve every source frame and loop point',async()=>{
+test('Only dense hand thumbnails tolerate small overflows of the compact clip',()=>{
+ for(const [w,h] of [[247,350.58],[271,385.2]]){
+  assert(fitsCompact(w/3,h/3,3,true))
+  assert(!fitsCompact(w/3,h/3,3))
+  assert(!fitsCompact(w/2,h/2,2,true))
+ }
+ assert(!fitsCompact(93,128,3,true))
+ assert(!fitsCompact(90,130,3,true))
+})
+
+test('Playback checks detect a missing first paint or stalled frames and stop on pause',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ let failures=0,frames=0,playing=false
+ const video={currentTime:0,classList:{contains:()=>playing},
+  getVideoPlaybackQuality:()=>({totalVideoFrames:frames,droppedVideoFrames:0})}
+ const watch=()=>watchPlayback(video,()=>failures++)
+ watch()
+ t.mock.timers.tick(8000)
+ assert.equal(failures,1)
+ playing=true
+ frames=5
+ watch()
+ frames+=120
+ t.mock.timers.tick(4000)
+ assert.equal(failures,1,'a full loop at the same timestamp advanced')
+ video.currentTime+=1
+ t.mock.timers.tick(4000)
+ assert.equal(failures,2,'media clock advanced without frames')
+ delete video.getVideoPlaybackQuality
+ const cancel=watch()
+ video.currentTime+=1
+ t.mock.timers.tick(4000)
+ cancel()
+ t.mock.timers.tick(8000)
+ assert.equal(failures,2)
+ video.getVideoPlaybackQuality=()=>({totalVideoFrames:frames,droppedVideoFrames:frames})
+ watch()
+ frames+=120
+ video.currentTime+=1
+ t.mock.timers.tick(4000)
+ assert.equal(failures,3,'all new frames were dropped')
+})
+
+test('Compact prints preserve every source frame and loop point',async()=>{
  assert(fitsCompact(80,112,3))
  assert(fitsCompact(119,167,2))
  for(const [w,h] of [[84,112],[80,117],[0,0]])assert(!fitsCompact(w,h,3))

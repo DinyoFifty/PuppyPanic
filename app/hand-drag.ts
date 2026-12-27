@@ -120,6 +120,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   face.style.width=width+'px'
   face.classList.add('handFloat')
   s.lifted=face
+  if(s.touch)trackTouch(true)
   effect('lift')
   dragging(true)
   rack.dataset.arranging=''
@@ -133,6 +134,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   g=undefined
   window.clearTimeout(s.timer)
   if(!s.lifted)return
+  if(s.touch)trackTouch(false)
   if(s.frame!==undefined)cancelAnimationFrame(s.frame)
   if(drop)paint(s,undefined,true)
   s.lifted.classList.remove('handFloat','outside')
@@ -174,6 +176,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  const cancel=()=>finish()
  rack.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'||!e.isPrimary||e.button!==0)return
+  if(g){cancel();release?.()}
   start(e.target,e,e.pointerId,false)
  },{signal})
  window.addEventListener('pointermove',e=>{
@@ -192,24 +195,38 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   if(e.touches.length!==1)return cancel()
   // A browser interruption can lose touchend and reuse the identifier.
   // This is a fresh press, so release the old drag and its click guard.
-  if(g?.touch){cancel();release?.()}
+  if(g){cancel();release?.()}
   start(e.target,e.touches[0],e.touches[0].identifier,true)
  },{passive:true,signal})
- rack.addEventListener('touchmove',e=>{
+ function touchMove(e:TouchEvent){
   if(!g?.touch)return
   if(e.touches.length!==1||e.touches[0].identifier!==g.id)return cancel()
-  if(g.lifted&&e.cancelable)e.preventDefault()
+  if(g.lifted){
+   // If Safari already committed to a native pan, never reorder under it.
+   if(!e.cancelable)return cancel()
+   e.preventDefault()
+  }
   move(g,e.touches[0])
- },{passive:false,signal})
- rack.addEventListener('touchend',e=>{
+ }
+ function touchEnd(e:TouchEvent){
   if(!g?.touch)return
   const last=Array.from(e.changedTouches).find(t=>t.identifier===g?.id)
   if(!last)return cancel()
   if(g.lifted&&e.cancelable)e.preventDefault()
   g.x=last.clientX;g.y=last.clientY
   finish(true)
- },{passive:false,signal})
- rack.addEventListener('touchcancel',cancel,{signal})
+ }
+ // WebKit can scroll ordinary flicks without waiting for JS. Only a
+ // lifted card needs cancelable moves and a suppressed release.
+ function trackTouch(lifted:boolean){
+  rack.removeEventListener('touchmove',touchMove)
+  rack.removeEventListener('touchend',touchEnd)
+  if(signal.aborted)return
+  rack.addEventListener('touchmove',touchMove,{passive:!lifted})
+  rack.addEventListener('touchend',touchEnd,{passive:!lifted})
+ }
+ trackTouch(false)
+ rack.addEventListener('touchcancel',cancel,{passive:true,signal})
  rack.addEventListener('contextmenu',e=>{if(g?.touch||g?.lifted)e.preventDefault()},{signal})
  rack.addEventListener('dragstart',e=>e.preventDefault(),{signal})
  window.addEventListener('blur',cancel,{signal})
@@ -225,6 +242,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  window.addEventListener('keydown',e=>{if(e.key==='Escape')cancel()},{signal})
  function dispose(){
   listeners.abort()
+  trackTouch(false)
   cancel()
   if(settling!==undefined)cancelAnimationFrame(settling)
   delete rack.dataset.settling
