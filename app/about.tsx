@@ -21,7 +21,7 @@ function Details({topic}:{topic:Topic}){
    <p>Your browser keeps a guest key, settings, setups, stats and room access in local and tab storage. Older profiles may use a recovery cookie. The game removes it after migration to local storage.</p>
    <h3>Online play</h3>
    <p>Cloudflare hosts room state, guest profiles, preferences, results and optional card feedback. These let you reconnect, review rounds and keep your stats. Anyone with a room link or code can join an open lobby or watch a match.</p>
-   <p>Idle rooms expire after 2 hours in a lobby, 24 hours in play or 48 hours after a game. Profiles and results can outlast rooms. Use Delete My Data here to erase yours.</p>
+   <p>When everyone disconnects, a running game closes after 2 minutes with a solo host or 30 seconds with multiple human seats. A saved, paused match lasts 24 hours, a lobby 2 hours and a finished round 48 hours. Profiles and results can outlast rooms. Use Delete My Data here to erase yours.</p>
    <h3>Hosting and safety</h3>
    <p>GitHub Pages hosts the site and logs IP addresses for security. The game uses hashed IP addresses to limit requests. Error reporting, when enabled, uses fixed event categories and build information. The game has no ads and does not sell player data.</p>
   </>

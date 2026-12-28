@@ -5,9 +5,9 @@ import {StateInvariantError,inventory,assertInventory,checkHandIds,boundEvents} 
 import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
-import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks} from './engine.ts'
+import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks,type Room} from './engine.ts'
 import {report,roundOutcome} from './rounds.ts'
-import {capacity,cards,tags,idleCapMs,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
+import {capacity,cards,tags,idleCapMs,reconnectGraceMs,soloGraceMs,soloHost,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
@@ -16,6 +16,11 @@ function stored(raw:string){
  try{return JSON.parse(raw)}catch{return}
 }
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
+// Only player writes renew a running table. Late disconnects keep the
+// original sleep anchor. Explicit host saves retain the full phase TTL.
+function roomDeadline(r:Room,at:number,sleep?:number){
+ return r.phase==='play'&&r.pausedAt==null?Math.min(at,sleep??at)+(soloHost(r)?soloGraceMs:reconnectGraceMs):expiresAt(r.phase,at)
+}
 const card=(k:unknown):k is Key=>typeof k==='string'&&Object.hasOwn(cards,k)
 // Keep optional results out of older reports and never echo unchecked JSON.
 function resultFields(size:number,won:unknown,placement:unknown){
@@ -98,7 +103,7 @@ export async function readPreferences(db:GameDatabase,guest:string){
 
 // The Worker validates identity and admission before routing. A room may
 // create only its own assigned code, even if another room already exists.
-export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string,sync?:RoomSync,trace?:RoomTrace){
+export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string,sync?:RoomSync,trace?:RoomTrace,socket=false){
  try{
   const playerId=c.playerId??c.token
   if(c.action==='getPreferences'){
@@ -176,7 +181,11 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const row=await db.prepare('SELECT * FROM rooms WHERE code=?').bind(c.code).first<Row>()
    if(!row)return send({error:'Room not found or expired. Check the code or choose Create room.'},404)
    const {room:r,recovered}=snapshot(row)
-   const deadline=r?expiresAt(r.phase,row.touched):row.expires_at??row.touched+idleCapMs
+   const state=presence(row)
+   // Honor the original deadline of pre-upgrade rooms until a player
+   // returns. A spectator read must neither erase the save nor renew it.
+   const legacySave=r?.phase==='play'&&r.pausedAt==null&&row.expires_at===expiresAt('play',row.touched)
+   const deadline=legacySave?row.expires_at!:r?roomDeadline(r,row.touched,state.sleep):row.expires_at??row.touched+idleCapMs
    if(now>=deadline){
     const gone=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=? AND touched=?')
      .bind(c.code,row.stamp,row.touched).run()
@@ -192,7 +201,6 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // A disabled ruleset is a valid save. Do not roll it back, advance a
    // timer, issue a lease or serve a partial view through a fast path.
    checkRoomEnabled(r)
-   const state=presence(row)
    if(recovered){
     const result=await db.prepare('UPDATE rooms SET data=checkpoint,version=version+1,stamp=? WHERE code=? AND stamp=?')
      .bind(id(),r.code,row.stamp).run()
@@ -200,7 +208,74 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     continue
    }
    trace?.begin(r,guest)
-   const member=r.players.find(q=>!q.bot&&q.guest===guest)
+   let member=r.players.find(q=>!q.bot&&q.guest===guest)
+   const available=(target:string|undefined)=>r.players.find(p=>p.id===target&&
+    !p.removed&&!connected(state,p,now))
+   if(state.requests)state.requests=state.requests.filter(q=>q.until>now&&r.phase==='play'&&
+    q.match===r.match&&available(q.target)&&!r.players.some(p=>p.guest===q.guest&&p.id!==q.target))
+   const waking=sleeping(state,row.touched,now)
+   // A private backup can replace only the disconnected sole human.
+   // Recheck on every CAS retry. Drop the whole browser lease here and
+   // carry only the verified private code into the new session below.
+   let formerHost:string|undefined
+   if(c.hostKey!==undefined){
+    const host=r.players.find(p=>p.id===r.host)
+    if(c.action!=='rejoin'||socket||!host||!soloHost(r)||host.removed||host.away||
+       connected(state,host,now)||!c.reclaim||!c.tabId||c.leaseEpoch!=null||c.resumeToken||c.requestId||
+       !validPlayerId(c.hostKey)||state.seats[host.id]?.hostKey!==c.hostKey)
+     return send({error:'Check the private recovery code. Only an away host playing alone with bots can recover here.'},403)
+    formerHost=host.guest
+    delete state.seats[host.id]
+    delete state.requests
+    host.guest=guest
+    member=host
+    r.step++
+   }
+   const managingRequest=c.action==='requestSeat'||c.action==='cancelSeat'
+   if(c.action==='spectate'||managingRequest){
+    check(r.phase!=='lobby','This room is still in the lobby.')
+    let version=row.version
+    if(managingRequest){
+     check(r.phase==='play'&&c.match===r.match&&c.tabId,'That seat is unavailable.')
+     const requests=state.requests??[]
+     if(c.action==='cancelSeat'){
+      state.requests=requests.filter(q=>q.id!==c.requestId||q.guest!==guest||q.tab!==c.tabId||q.token)
+     }else{
+      check(!soloHost(r)||!waking,'Only the host can recover this game right now.')
+      // A browser can retain its guest identity while losing just the seat token.
+      check(c.target&&(!member||member.id===c.target)&&available(c.target)&&!requests.some(q=>q.token&&q.target===c.target),'That seat is unavailable.')
+      check(!requests.some(q=>q.guest===guest),'You already have a pending request.')
+      check(requests.length<10,'Too many requests. Try again shortly.')
+      state.requests=[...requests,{id:id(),guest,tab:c.tabId,target:c.target,match:r.match,until:now+60000}]
+     }
+     // Spectators can signal the host, but cannot renew a room or touch clocks.
+     const saved=await db.prepare('UPDATE rooms SET presence=?,version=version+1,stamp=? WHERE code=? AND stamp=?')
+      .bind(JSON.stringify(state),id(),r.code,row.stamp).run()
+     if(!saved.meta.changes)continue
+     version++
+    }
+    const mine=state.requests?.find(q=>q.guest===guest&&q.tab===c.tabId)
+    const myRequest=mine&&{id:mine.id,target:mine.target,approved:!!mine.token}
+    const closesAt=waking&&r.phase==='play'&&r.pausedAt==null?deadline:undefined
+    return send({...playerView(r,null,state,now,version),sleeping:waking,closesAt,myRequest})
+   }
+   // Approval already revoked the previous owner. Keep the bot in control
+   // until the requesting tab picks up its new credential in this same CAS.
+   const pickup=c.action==='rejoin'&&c.requestId&&!member
+   const grant=pickup&&state.requests?.find(q=>q.id===c.requestId&&q.guest===guest&&q.tab===c.tabId)
+   if(pickup){
+    const target=grant&&available(grant.target)
+    if(!grant||!grant.token||!target||!target.bot||!c.tabId||!c.reclaim||c.match!==r.match||
+       c.resumeToken||c.leaseEpoch!=null)return send({error:'This request is no longer available.'},403)
+    target.bot=false;target.away=false;target.guest=guest
+    delete target.prefs
+    r.shuffles=r.shuffles?.filter(x=>x.who!==target.id&&x.controller!==target.id)
+    r.log=r.log.filter(n=>n.for!==target.id)
+    if(r.earlierLog)r.earlierLog=r.earlierLog.filter(n=>n.for!==target.id)
+    if(r.study)r.study.users[target.id]={held:[],played:[]}
+    member=target
+    r.step++
+   }
    const peer=member&&state.seats[member.id]
    // A temporarily covered seat retains its owner. Explicit leave replaces
    // the guest, drops presence and records a dismissal, so it cannot match.
@@ -208,19 +283,16 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const covered=!!(claiming&&member?.away&&!member.removed&&c.tabId&&c.resumeToken&&c.resumeToken===peer?.resumeToken)
    if(c.action==='pups')return send({taken:r.players.filter(q=>q!==member).map(q=>q.dog),playing:r.phase==='play',
     seated:!!member&&!member.removed&&!member.away,palette:r.palette})
-   const waking=sleeping(state,row.touched,now)
-   if(c.action==='spectate'){
-    check(r.phase!=='lobby','This room is still in the lobby.')
-    return send({...playerView(r,null,state,now,row.version),sleeping:waking})
-   }
    const leaving=c.action==='forget'||c.action==='leave'
-   if(c.action==='rejoin'||leaving||c.action==='join'&&member?.away){
+   if(c.action==='rejoin'&&!pickup&&!formerHost||leaving||c.action==='join'&&member?.away){
     const dismissed=member?.removed||member?.away&&!covered||r.invites?.some(p=>p.guest===guest)||
      await db.prepare('SELECT 1 FROM room_dismissals WHERE code=? AND guest=?').bind(r.code,guest).first()
     if(dismissed)return leaving?send({left:true}):send({error:'You left this room.'},410)
    }
    if(c.action!=='join'&&(!member||member.away&&!covered||member.removed))return send({error:'This browser has no active seat in this room.'},403)
    if(member&&(!ownsLease(peer,c)||!peer&&r.leaseCounter&&!c.tabId))return stale()
+   if(socket&&c.action==='view'&&r.phase!=='end'&&(!peer?.resumeToken||c.resumeToken!==peer.resumeToken))
+    return send({error:'Reconnect to verify this seat.'},403)
    let repeatClaim=false
    if(claiming){
     // An invite or display name never identifies a seat. Authenticate before
@@ -231,6 +303,17 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
      r.phase==='end'||peer&&c.resumeEpoch===peer.epoch
     if(c.resumeToken&&(!member||!matches))
      return send({error:'This saved seat is no longer valid. Use the original browser or watch the game.'},403)
+    // A wiped browser can look exactly like a new guest, even after a rename.
+    // Clients that can display the choice ask before creating a seat.
+    // A confirmed ordinary join never authorizes an existing seat.
+    if(c.action==='join'&&!member&&r.phase==='lobby'&&c.v==='checkSeat'&&
+       r.players.some(p=>!p.bot&&!connected(state,p,now))){
+     const name=cleanName(c.name).toLowerCase()
+     const nameTaken=r.players.some(p=>p.name.toLowerCase()===name)
+     const recover=soloHost(r)&&validPlayerId(state.seats[r.host]?.hostKey)
+     return send({error:'A player is away. Check for a saved seat before joining again.',
+      seatChoice:recover?'recover':'away',nameTaken},409)
+    }
     if(peer?.resumeToken&&peer.tab!==c.tabId){
      if(!c.reclaim&&!c.resumeToken)return send({error:'Update the game to resume your seat.',reload:true},409)
      if(!c.resumeToken)return send({error:'Reopen this game in the browser that saved your seat.'},403)
@@ -345,15 +428,38 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // Only a player's public move should wake ordinary readers. Isolate
    // apply from polls that advance bots, presence changes and private edits.
    const commandStep=r.step
-   if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
+   let kicked=c.action==='kick'&&r.phase==='play'?r.players.find(p=>p.id===c.target)?.guest:undefined
+   if(c.action==='rotateHostCode'){
+    check(numbered&&member?.id===r.host&&soloHost(r)&&peer?.hostKey&&r.phase!=='end',
+     'Only the solo host can replace the recovery code.')
+    peer.hostKey=id()
+   }else if(c.action==='approveSeat'||c.action==='denySeat'){
+    const request=state.requests?.find(q=>q.id===c.requestId&&q.target===c.target&&!q.token)
+    check(member?.id===r.host&&r.phase==='play'&&c.match===r.match&&request,'This seat request is no longer available.')
+    if(c.action==='approveSeat'){
+     const target=available(request.target)
+     check(target&&target.id!==r.host&&!state.requests?.some(q=>q.target===target.id&&q.token),'That seat is unavailable.')
+     if(!target.bot){
+      kicked=target.guest
+      apply(r,guest,{action:'kick',target:target.id,match:r.match},now)
+     }
+     request.token=id()
+     request.until=now+30000
+     state.requests=state.requests?.filter(q=>q===request||q.target!==request.target)
+    }else state.requests=state.requests?.filter(q=>q!==request)
+   }else if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
    const publicMove=r.step!==commandStep||r.botTier!==priorSpeed
    const seat=r.players.find(q=>q.guest===guest)
    if(seat){
     touch(r,state,seat,c,now)
+    if(formerHost)state.seats[seat.id].hostKey=c.hostKey
+    if(grant)state.seats[seat.id].resumeToken=grant.token
     if(numbered)state.seats[seat.id].actionSeq=c.actionSeq
    }
    for(const key of Object.keys(state.seats))if(!r.players.some(p=>!p.bot&&p.id===key))delete state.seats[key]
    if(r.phase==='end')for(const peer of Object.values(state.seats))delete peer.resumeToken
+   if(state.requests)state.requests=state.requests.filter(q=>r.phase==='play'&&q.target!==member?.id&&
+    q.guest!==guest&&!(c.action==='kick'&&q.target===c.target))
    if(leaving&&member?.id===previousHost){
     const next=r.players.find(q=>connected(state,q,now))
     if(next)r.host=next.id
@@ -361,6 +467,11 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const reassigned=refreshTeams(false)||handoff
    const transferred=updateHost(r,state,now,waking)
+   if(r.host!==previousHost){
+    for(const peer of Object.values(state.seats))delete peer.hostKey
+    const successor=state.seats[r.host]
+    if(successor?.tab)successor.hostKey=id()
+   }
    if(reassigned||transferred||freeze||legacy)r.step++
    const enrolling=c.action==='view'&&c.reclaim&&!peer?.resumeToken&&r.phase!=='end'
    if(c.action==='view'&&!enrolling&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&!reassigned&&
@@ -386,20 +497,21 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(expected)assertInventory(r,expected)
    const stamp=id()
    const at=Math.max(now,row.touched)
+   const expires=roomDeadline(r,at,state.sleep)
    const privateOnly=editing&&wasConnected&&r.step===priorStep&&state.absent===previousAbsence
    const changed=editing&&priorRevision!==revision()
    const heartbeatOnly=(c.action==='view'||disconnect||privateOnly&&!changed)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&!reassigned&&row.checkpoint!=null
    const data=heartbeatOnly?'':serializeRoom(r)
    const writes=[heartbeatOnly?
     db.prepare('UPDATE rooms SET version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
-     .bind(stamp,at,expiresAt(r.phase,at),JSON.stringify(state),r.code,row.stamp):
+     .bind(stamp,at,expires,JSON.stringify(state),r.code,row.stamp):
     db.prepare('UPDATE rooms SET data=?,checkpoint=?,version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
-     .bind(data,data,stamp,at,expiresAt(r.phase,at),JSON.stringify(state),r.code,row.stamp)]
+     .bind(data,data,stamp,at,expires,JSON.stringify(state),r.code,row.stamp)]
    // A stale leave/join must never win a race against a newer room version.
    // The tombstone and the seat change commit together, or neither does.
-   if(leaving)writes.push(db.prepare(`INSERT OR IGNORE INTO room_dismissals(code,guest)
-     SELECT code,? FROM rooms WHERE code=? AND stamp=?`).bind(guest,r.code,stamp))
-   if(c.action==='join')writes.push(db.prepare(`DELETE FROM room_dismissals WHERE guest=? AND code=?
+   if(leaving||kicked||formerHost&&formerHost!==guest)writes.push(db.prepare(`INSERT OR IGNORE INTO room_dismissals(code,guest)
+     SELECT code,? FROM rooms WHERE code=? AND stamp=?`).bind(kicked??formerHost??guest,r.code,stamp))
+   if(c.action==='join'||pickup||formerHost)writes.push(db.prepare(`DELETE FROM room_dismissals WHERE guest=? AND code=?
      AND EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)`).bind(guest,r.code,r.code,stamp))
    if(before==='play'&&r.phase==='end'){
     // A losing concurrent request cannot record results for its own alternative outcome.

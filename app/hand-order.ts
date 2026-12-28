@@ -1,4 +1,4 @@
-import {decodeLocal,encodeLocal} from './storage.ts'
+import {decodeLocal,encodeLocal,readValue,writeValue} from './storage.ts'
 export {handSlots} from '../game/model.ts'
 
 export function moveSlot<T>(items:T[],from:number,to:number){
@@ -35,7 +35,7 @@ type Layout={match:string;seat:string;ids:string[]}
 const key='ep.handLayouts'
 function layouts(){
  try{
-  const rows=decodeLocal(localStorage.getItem(key)||'[]')
+  const rows=decodeLocal(readValue('localStorage',key)||'[]')
   if(Array.isArray(rows))return rows.slice(0,24).filter((v):v is Layout=>typeof v?.match==='string'&&
    typeof v.seat==='string'&&Array.isArray(v.ids)&&v.ids.length<=320&&new Set(v.ids).size===v.ids.length&&v.ids.every((id:unknown)=>typeof id==='string'))
  }catch{}
@@ -47,7 +47,7 @@ export function loadLayout(match:string,seat:string){
 export function saveLayout(match:string,seat:string,ids:string[]){
  const others=layouts().filter(l=>l.match!==match||l.seat!==seat)
  if(ids.length)others.unshift({match,seat,ids})
- try{localStorage.setItem(key,encodeLocal(others.slice(0,24)))}catch{}
+ writeValue('localStorage',key,encodeLocal(others.slice(0,24)))
 }
 
 // Rows are centered, so the last row may have fewer cards. Pick a row

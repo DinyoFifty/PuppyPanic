@@ -1,5 +1,5 @@
 import {basePath} from '../game/build.ts'
-import {decodeLocal,encodeLocal,supportedSchema} from './storage.ts'
+import {clearMemory,decodeLocal,encodeLocal,readValue,stored,supportedSchema,writeValue} from './storage.ts'
 import {decodeOptions} from '../game/preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type PlayerProfile,type ProfileCommand,type ProfileFields} from '../game/profile.ts'
 
@@ -7,16 +7,9 @@ import {limitName,cleanName,validAvatar,validPlayerId,type PlayerProfile,type Pr
 // pagehide must not put credentials back. A new game gets a fresh document.
 let retired=false
 export function stopSaving(){retired=true}
-export const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
-export const save=(k:string,v:string)=>{
- if(retired)return false
- try{
-  // A denied read is not evidence that the key is empty.
-  if(localStorage.getItem('ep.'+k)!==v)localStorage.setItem('ep.'+k,v)
-  return true
- }catch{return false}
-}
-export const remove=(k:string)=>{try{localStorage.removeItem('ep.'+k)}catch{}}
+export const read=(k:string)=>readValue('localStorage','ep.'+k)||''
+export const save=(k:string,v:string)=>!retired&&writeValue('localStorage','ep.'+k,v)
+export const remove=(k:string)=>{writeValue('localStorage','ep.'+k,null)}
 const profileKey=(id:string)=>'profile.'+id
 const pendingKey=(id:string)=>'pendingProfile.'+id
 
@@ -51,7 +44,7 @@ function expireCookie(){
 function backup(legacyOnly=false){
  try{
   let value:string|null|undefined
-  if(!legacyOnly)try{value=sessionStorage.getItem('ep.profileBackup')}catch{}
+  if(!legacyOnly)value=readValue('sessionStorage','ep.profileBackup')
   const data=decodeLocal(value||legacyCookie()||'')
   if(!supportedSchema(data))return
   const profile=fields(data)
@@ -68,7 +61,7 @@ export function rememberProfile({playerId,nickname,avatarId}:PlayerProfile){
  const value=encodeLocal({playerId,nickname,avatarId,unsaved:saved?undefined:true})
  // The backup never rides along on requests to the static host. Keep a
  // legacy cookie only if persistent migration could not be completed.
- try{sessionStorage.setItem('ep.profileBackup',value)}catch{}
+ writeValue('sessionStorage','ep.profileBackup',value)
  if(saved)try{expireCookie()}catch{}
 }
 
@@ -103,11 +96,28 @@ export function loadProfile(recoverSeat?:()=>string|undefined){
  }
  if(local!==playerId||read('preferences.'+playerId))remove('preferences')
  if(!known||restored||stored?.playerId===playerId||fallback||oldName||oldDog)rememberProfile(profile)
- const persistent=read('guest')===playerId||backup(true)?.playerId===playerId
+ const persistent=globalGuest()===playerId||backup(true)?.playerId===playerId
  if(parse(read(profileKey(playerId)))?.playerId===playerId){remove('name');remove('dog')}
  return {profile,known:!!known,persistent,recovered}
 }
 
+function globalGuest(){return stored('localStorage','ep.guest')}
+export const sharedProfileKey=(id:string)=>'sharedProfile.'+id
+// Run before openProfile populates the tab backup. A reload keeps that
+// backup, whereas a fresh Safari tab must find the profile in local storage.
+// This is a hint for the copy shortcut only, never proof of seat ownership.
+export function safariRecoveryHint(userAgent:string){
+ if(!/Version\/\S+.* Safari\//.test(userAgent))return false
+ const id=globalGuest()
+ if(!validPlayerId(id))return true
+ const key=sharedProfileKey(id)
+ if(parse(stored('localStorage','ep.'+profileKey(id))??'')?.playerId!==id)return true
+ if(stored('localStorage','ep.'+key)==='1')return false
+ try{
+  if(sessionStorage.getItem('ep.profileBackup')!==null)return true
+ }catch{return true}
+ return !save(key,'1')
+}
 // Never clear the whole origin. Other projects can share the same Pages
 // host, and another tab may already have created a different guest.
 export function clearGuestData(id:string){
@@ -115,7 +125,7 @@ export function clearGuestData(id:string){
  try{
   const owner=localStorage.getItem('ep.guest')
   const own=!owner||owner===id
-  const prefixes=['profile','pendingProfile','preferences','pendingPreferences','presets','favoritePup','stats','active','rooms','left','resume','lease']
+  const prefixes=['profile','sharedProfile','pendingProfile','preferences','pendingPreferences','presets','favoritePup','stats','active','rooms','left','resume','lease']
   for(let i=localStorage.length-1;i>=0;i--){
    const key=localStorage.key(i)
    if(!key?.startsWith('ep.'))continue
@@ -141,6 +151,7 @@ export function clearGuestData(id:string){
    if(legacyCookie())clean=false
   }
  }catch{clean=false}
+ if(!read('guest')||read('guest')===id)clearMemory()
  return clean
 }
 

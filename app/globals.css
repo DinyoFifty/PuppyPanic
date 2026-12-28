@@ -536,6 +536,10 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
 }
 .findCard{position:sticky;top:-1px;z-index:2;display:flex;align-items:center;gap:8px;padding:0 12px;margin:0 0 14px;color:var(--teal);background:#fffdf5;border:2px solid var(--ink);border-radius:12px;box-shadow:0 2px var(--ink)}
 .findCard:focus-within{outline:3px solid #159e98;outline-offset:1px}
+.guideScope{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.guideScope .pill{flex:1 0 auto;min-height:44px}
+.guideScope .pill[aria-pressed=true]{background:var(--aqua);color:var(--ink);border-color:var(--ink)}
+.more>.findCard{position:relative;margin-block:10px}
 .findCard input{font:inherit;font-size:1rem;color:var(--ink);width:100%;min-width:0;border:0;outline:0;background:transparent;padding:10px 0;min-height:44px}
 .options{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 /* Measure the usable width after borders, padding and the scroll gutter. */
@@ -906,9 +910,17 @@ main:is(.play:has(.board),.lobby) .nav::before{
  /* Keep the dots sharp over the glass, including behind the safe area. */
  main:is(.play:has(.board),.lobby) .nav::before{background:var(--table-dots) var(--hud-glass);-webkit-backdrop-filter:var(--hud-blur);backdrop-filter:var(--hud-blur)}
 }
-/* Keep the five room actions together. Only speed gets the remaining space. */
+/* Keep room actions together, with the lobby shortcut or game speed on the right. */
 .nav:has(.roomid){justify-content:flex-start;gap:6px}
 .nav:has(.roomid) .navgroup{display:contents}
+.nav .recoveryShortcut{flex:1 0 44px;display:flex;justify-content:flex-end;container:recovery-slot / inline-size}
+.nav .recoveryShortcut span{display:none}
+main.lobby .nav .recoveryShortcut .glass{width:44px;padding:0}
+@container recovery-slot (min-width:6.25rem){
+ main.lobby .nav .recoveryShortcut .glass{width:auto;padding-inline:6px;font-size:.84rem;gap:4px}
+ .nav .recoveryShortcut span{display:inline}
+}
+.nav .recoveryShortcut+.toast{color:var(--ink)}
 .botSpeed{
  margin-left:auto;flex:none;width:156px;display:grid;align-items:center;
  grid-template-columns:44px minmax(0,1fr) 44px;grid-template-rows:44px 6px;
@@ -964,8 +976,38 @@ main:is(.play:has(.board),.lobby) .nav::before{
 :is(main[data-palette="forest"],html:has(main:is(.play,.lobby)[data-palette="forest"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
 .spectating{width:min(100%,540px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;overflow-wrap:anywhere}
 .spectating .playerline strong,.playerline>div,.statgrid>div{min-width:0}
-.spectating .playerline small{margin-left:auto;flex:none}
+.spectating .playerline small{display:block}
+.spectating .playerline{flex-wrap:wrap}
+.spectating .playerline>div{flex:1 1 6rem}
 .spectating .row{flex-wrap:wrap}
+.hostBackup{display:grid;justify-items:center;gap:6px;margin:12px 0;text-align:center}
+.hostBackup small{font-size:.88rem;line-height:1.3;max-width:42ch}
+.hostBackup .replaceCode{min-height:44px;color:inherit;font-size:.9rem;text-decoration:underline;text-underline-offset:3px}
+.hostBackup .row{gap:8px;flex-wrap:wrap;justify-content:center}
+.hostBackup .pill{color:var(--ink)}
+.hostBackup .pill,.pill.recoverHost{min-height:44px;white-space:normal;justify-content:center}
+.entry .recoverHost{display:flex;margin:12px auto 0;color:var(--ink)}
+.recoveryInput{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;color:var(--ink)}
+.recoveryInput input{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
+.recoveryInput+[role=alert]{margin:10px 0 0;color:#85231b}
+.pill.recoverySuggestion{display:none}
+dialog.shade[data-fitted]:has(>.recoverySuggestion){
+ grid-template-rows:minmax(0,1fr) auto;row-gap:12px;padding-bottom:8px
+}
+dialog.shade[data-fitted]>.recoverySuggestion{
+ display:inline-flex;min-height:44px;max-width:100%;white-space:normal;border-radius:24px;
+ padding-inline:18px;gap:8px;color:var(--ink);background:var(--paper)
+}
+dialog.shade[data-fitted] .recoveryInput{grid-template-columns:minmax(0,1fr)}
+dialog.shade[data-fitted] .recoveryInput button{display:none}
+dialog.shade[data-fitted] .modal:has(.recoveryInput) .modalHead{margin-bottom:8px}
+dialog.shade[data-fitted] .modal:has(.recoveryInput) .modalHead+p{display:none}
+.hostBackup details{width:100%;min-width:0}
+.seatNotice{align-self:center;margin:4px auto;min-height:44px}
+.playerline .kickSeat{flex:none;margin-left:auto;min-height:44px}
+.seatReview{overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid #96795340}
+.seatReview p{margin-top:8px}
+.seatReview .pill{min-height:44px}
 .statgrid>div{overflow-wrap:anywhere}
 
 /* Keep the board geometry independent of the current actor and log text. */
@@ -1550,6 +1592,7 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  background:#103e50;color:#fff4d7;border-radius:12px;padding:9px 12px;margin:0 0 14px;font-size:.92rem
 }
 .turnStrip>span{min-width:0;color:#9aedda;font-weight:900}
+.turnStrip>span:only-child{grid-column:1/-1}
 .turnStrip strong{color:var(--paper);font-size:1.02rem}
 .turnStrip small{grid-column:1/-1;margin-top:5px;color:#ffde8d}
 .modal .prefsave{position:sticky;z-index:2;bottom:-24px;padding:8px 0 14px;background:var(--paper)}
@@ -1736,6 +1779,10 @@ main.play[data-sending] dialog.shade[open]::after{bottom:auto;top:max(5px,var(--
  :is(.play:has(.board),main.lobby) .nav .roomid{font-size:clamp(11px,calc(10vw - 25px),13px);letter-spacing:0}
  .handtitle .glass{padding-inline:6px}
  .orderline .move{gap:4px}
+}
+@media(max-width:350px){
+ main.lobby:has(.recoveryShortcut){--hud-inset:5px}
+ main.lobby .nav:has(.recoveryShortcut){gap:3px}
 }
 @media(max-width:540px){
  main.play:has(.board):has(.botSpeed){--hud-inset:clamp(4px,calc(10vw - 33px),14px)}

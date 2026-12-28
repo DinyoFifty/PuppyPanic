@@ -111,6 +111,91 @@ const send=(ws,data,event='message')=>new Promise((resolve,reject)=>{
  ws.addEventListener(event,e=>{clearTimeout(timer);resolve(event==='message'?e.data:e.code)},{once:true})
  ws.send(data)
 })
+test('Synthetic private data stays out of other seats, spectator frames and saved summaries',async()=>{
+ mf=start(false)
+ const guest=()=>({playerId:crypto.randomUUID(),tabId:crypto.randomUUID()})
+ const host=guest(),peer=guest(),observer=guest()
+ const privateName='Test '+crypto.randomUUID().slice(0,8)
+ try{
+  const lobby=await call(host,'create',{name:'Host',reclaim:true})
+  const {code}=lobby
+  const joined=await call(peer,'join',{code,name:'Peer',dog:1,reclaim:true})
+  const hostKey={code,leaseEpoch:lobby.leaseEpoch},peerKey={code,leaseEpoch:joined.leaseEpoch}
+  const own=await call(host,'start',hostKey)
+  const other=await call(peer,'view',peerKey)
+  // Keep the private profile distinct from the displayed table name.
+  await call(host,'saveProfile',{nickname:privateName,avatarId:0})
+  assert.equal((await call(host,'profile')).nickname,privateName)
+  const ids=view=>view.hand.map(card=>card.id)
+  const hostIds=ids(own),peerIds=ids(other)
+  assert.equal(hostIds.length,8)
+  assert.equal(peerIds.length,8)
+  const privateValues=[...Object.values(host),...Object.values(peer),...Object.values(observer),
+   lobby.resumeToken,joined.resumeToken,privateName]
+  assert([...privateValues,...hostIds,...peerIds].every(value=>typeof value==='string'&&value.length>0))
+  function check(view,hidden,label){
+   const serialized=JSON.stringify(view)
+   for(const value of [...privateValues,...hidden])
+    assert(!serialized.includes(value),label+' contains private data')
+  }
+  const all=[...hostIds,...peerIds]
+  for(const [actor,action,fields,hand,hidden] of [
+   [host,'view',hostKey,hostIds,peerIds],
+   [peer,'view',peerKey,peerIds,hostIds],
+   [observer,'spectate',{code},[],all]
+  ]){
+   const http=await call(actor,action,fields)
+   const ws=await socket(code)
+   const resumeToken=actor===host?lobby.resumeToken:actor===peer?joined.resumeToken:undefined
+   const frame=JSON.parse(await send(ws,JSON.stringify({...actor,action,...fields,resumeToken})))
+   ws.close()
+   assert.deepEqual(ids(http),hand)
+   assert.deepEqual(ids(frame.data),hand)
+   check(http,hidden,'HTTP '+action)
+   check(frame,hidden,'WebSocket '+action)
+   const saved=await call(actor,'saved')
+   assert.equal(saved.rooms.length,actor===observer?0:1)
+   check(saved,all,'Saved summary')
+  }
+ }finally{await mf.dispose()}
+})
+
+test('Private solo backup survives a restart, replaces the reader and moves only the saved seat',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ep-solo-'))
+ mf=start(dir)
+ try{
+  const lobby=await call(alice,'create',{name:'Host',reclaim:true})
+  const {code,hostKey,leaseEpoch,resumeToken}=lobby
+  assert(hostKey&&hostKey!==resumeToken)
+  await call(alice,'bot',{code,leaseEpoch})
+  const game=await call(alice,'start',{code,leaseEpoch})
+  const spectator=await call(bob,'spectate',{code})
+  assert(!JSON.stringify([spectator,await call(alice,'saved')]).includes(hostKey))
+  await call(alice,'disconnect',{code,leaseEpoch})
+  const room=await inspect(code)
+  assert.equal(room.row.expires_at-room.row.touched,120000)
+  await mf.dispose()
+  mf=start(dir)
+  const ws=await socket(code)
+  const frame=JSON.parse(await send(ws,JSON.stringify({...bob,action:'spectate',code})))
+  assert(!JSON.stringify(frame).includes(hostKey))
+  ws.close()
+  const restore=await call(bob,'rejoin',{code,hostKey,reclaim:true})
+  assert(restore.hostKey===hostKey&&restore.resumeToken&&restore.resumeToken!==resumeToken)
+  assert.equal(restore.me,lobby.me)
+  assert.deepEqual(restore.hand,game.hand)
+  assert.equal((await call(alice,'saved')).rooms.length,0)
+  assert.equal((await call(bob,'saved')).rooms.length,1)
+  await call(alice,'view',{code,leaseEpoch,resumeToken},403)
+  await call(bob,'disconnect',{code,leaseEpoch:restore.leaseEpoch})
+  await mf.dispose()
+  mf=start(dir)
+  const again=await call(alice,'rejoin',{code,hostKey,reclaim:true})
+  assert(again.hostKey===hostKey&&again.resumeToken&&again.resumeToken!==restore.resumeToken)
+  assert.equal(again.me,lobby.me)
+  await call(bob,'view',{code,leaseEpoch:restore.leaseEpoch,resumeToken:restore.resumeToken},403)
+ }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
+})
 test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms and restarts',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'ep-rooms-'))
  mf=start(dir)
@@ -138,14 +223,14 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   await call(alice,'savePreferences',{settings:{reactions:{rules:{},delay:5},tips:false,sorted:false,motion:true}})
   await call(alice,'rejoin',{code:'ZZZZZZZ'},404)
   assert.deepEqual((await call(alice,'saved')).rooms,[])
-  const lobby=await call(alice,'create',{name:'Luna',dog:0})
+  const lobby=await call(alice,'create',{name:'Luna',dog:0,reclaim:true})
   const {code,leaseEpoch}=lobby
   const key={code,leaseEpoch}
   const other=await call(bob,'create',{name:'Max'})
   assert.notEqual(other.code,code)
   const initial=await inspect(code)
   assert.equal(initial.alarm-initial.row.touched,2*3600000)
-  const seat=await call(bob,'join',{code,name:'Max',dog:1})
+  const seat=await call(bob,'join',{code,name:'Max',dog:1,reclaim:true})
   assert.equal(seat.players.length,2)
   await call(bob,'extraPuppies',{code,leaseEpoch:seat.leaseEpoch,step:seat.step,v:'on'},400)
   const enabled=await call(alice,'extraPuppies',{...key,step:seat.step,v:'on'})
@@ -154,7 +239,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   await mf.dispose()
   mf=start(dir)
   const guestSocket=await socket(code)
-  const synced=JSON.parse(await send(guestSocket,JSON.stringify({...bob,code,leaseEpoch:seat.leaseEpoch,action:'view'})))
+  const synced=JSON.parse(await send(guestSocket,JSON.stringify({...bob,code,leaseEpoch:seat.leaseEpoch,resumeToken:seat.resumeToken,action:'view'})))
   assert.deepEqual(synced.data.extraPuppies,selection.extraPuppies)
   guestSocket.close()
   await call(alice,'bot',key)
@@ -163,7 +248,8 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.deepEqual(play.extraPuppies,selection.extraPuppies)
   await call(alice,'extraPuppies',{...key,step:play.step,v:'off'},400)
   const active=await inspect(code)
-  assert.equal(active.alarm-active.row.touched,24*3600000)
+  assert.equal(active.alarm-active.row.touched,30000)
+  assert.equal(active.alarm,active.row.expires_at)
   await socket(code,'https://not-allowed.example',403)
   for(const headers of [{},{Origin:'null'}]){
    const denied=await mf.dispatchFetch(base+'/socket?room='+code+'&protocol=1',{headers:{...headers,Upgrade:'websocket'}})
@@ -176,7 +262,12 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.equal(opaque.headers.has('Access-Control-Allow-Origin'),false)
   const ws=await socket(code)
   assert.equal(await send(ws,'ping'),'pong')
-  const view={...alice,...key,action:'view'}
+  const view={...alice,...key,action:'view',resumeToken:lobby.resumeToken}
+  for(const resumeToken of [undefined,seat.resumeToken,crypto.randomUUID()]){
+   const denied=JSON.parse(await send(ws,JSON.stringify({...view,resumeToken})))
+   assert.equal(denied.status,403)
+   assert(!('hand' in denied.data))
+  }
   const reply=JSON.parse(await send(ws,JSON.stringify(view)))
   assert.equal(reply.status,200)
   assert.deepEqual(reply.data.hand,play.hand)
@@ -198,7 +289,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.equal((await call(alice,'profile')).nickname,'Luna')
   assert.equal((await call(alice,'getPreferences')).settings.tips,false)
   const fresh={...alice,tabId:crypto.randomUUID()}
-  const resumed=await call(fresh,'rejoin',{code})
+  const resumed=await call(fresh,'rejoin',{code,resumeToken:lobby.resumeToken,resumeEpoch:leaseEpoch})
   assert.equal(resumed.match,play.match)
   assert.equal(resumed.me,lobby.me)
   assert.deepEqual(resumed.hand,play.hand)
@@ -232,7 +323,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   mf=start(dir)
   const reader=await socket(nextCode)
   const read=async(ws,who,extra={})=>JSON.parse(await send(ws,JSON.stringify({...who,action:'view',...keys,...extra})))
-  const first=await read(reader,alice,{step:started.step,version:started.version})
+  const first=await read(reader,alice,{step:started.step,version:started.version,resumeToken:room.resumeToken})
   assert.equal(first.build,build)
   assert.equal(first.protocol,'1')
   assert.deepEqual(first.data.hand,started.hand)
@@ -247,7 +338,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.equal(one.version,two.version)
   assert.equal(one.leaseEpoch,two.leaseEpoch)
   const rebound=await socket(nextCode)
-  const full=await read(rebound,fresh,{leaseEpoch:one.leaseEpoch,step:one.step,version:one.version,extraField:'ignored'})
+  const full=await read(rebound,fresh,{leaseEpoch:one.leaseEpoch,resumeToken:one.resumeToken,step:one.step,version:one.version,extraField:'ignored'})
   assert.equal(full.data.me,room.me)
   assert.deepEqual(full.data.hand,started.hand)
   const audience=await socket(nextCode)
@@ -260,6 +351,40 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
  }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
 })
 
+test('Removal and replacement retire the old private socket immediately and leave spectators connected',async()=>{
+ mf=start(false)
+ try{
+  for(const replace of [false,true]){
+   const host=await call(alice,'create',{name:'Host',reclaim:true})
+   const {code}=host
+   const guest=await call(bob,'join',{code,name:'Guest',dog:1,reclaim:true})
+   const keys={code,leaseEpoch:host.leaseEpoch}
+   const {match}=await call(alice,'start',keys)
+   const peer={code,leaseEpoch:guest.leaseEpoch}
+   const reader=await socket(code)
+   const view=JSON.parse(await send(reader,JSON.stringify({...bob,...peer,action:'view',resumeToken:guest.resumeToken})))
+   assert.equal(view.data.me,guest.me)
+   const watcher={playerId:crypto.randomUUID(),tabId:crypto.randomUUID()}
+   const audience=await socket(code)
+   const watch=()=>send(audience,JSON.stringify({...watcher,code,action:'spectate'}))
+   assert(JSON.parse(await watch()).data.spectator)
+   const target=guest.me
+   let requestId
+   if(replace){
+    await call(bob,'disconnect',peer)
+    requestId=(await call(watcher,'requestSeat',{code,match,target})).myRequest.id
+   }
+   const retired=new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Private socket still open')),5000)
+    reader.addEventListener('close',e=>{clearTimeout(timer);resolve(e.code)},{once:true})
+   })
+   await call(alice,replace?'approveSeat':'kick',{...keys,match,target,requestId})
+   assert.equal(await retired,4001)
+   assert.deepEqual(JSON.parse(await watch()).data.hand,[])
+   audience.close()
+  }
+ }finally{await mf.dispose()}
+})
 test('Rejected commands preserve the room, and a drained Worker restores the full saved seat',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'ep-restart-'))
  mf=start(dir)
@@ -273,7 +398,7 @@ test('Rejected commands preserve the room, and a drained Worker restores the ful
   const game=await call(alice,'start',key)
   const stored=async()=>(await mf.dispatchFetch('https://worker.test/stored?code='+code)).json()
   const before=await stored()
-  const view=JSON.stringify({...alice,...key,action:'view'})
+  const view=JSON.stringify({...alice,...key,action:'view',resumeToken:lobby.resumeToken})
   const bad=await mf.dispatchFetch(url,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{'})
   assert.equal(bad.status,400)
   await call(alice,'play',{...key,step:game.step,actionSeq:1,slots:[99]},400)
@@ -350,7 +475,7 @@ test('Deleting a guest clears directory records, solo rooms, leases and both sna
   assert.equal(noOrigin.status,403)
   assert.deepEqual(await counts(),[2,2,2,5,0,0])
   const reader=await socket(code)
-  const live=JSON.parse(await send(reader,JSON.stringify({...alice,code,leaseEpoch,action:'view'})))
+  const live=JSON.parse(await send(reader,JSON.stringify({...alice,code,leaseEpoch,resumeToken:shared.resumeToken,action:'view'})))
   assert.equal(live.status,200)
   const closed=new Promise(resolve=>reader.addEventListener('close',e=>resolve(e.code),{once:true}))
   assert.deepEqual(await erase(),{deleted:true})
@@ -559,7 +684,7 @@ test('25 concurrent rooms apply one rapid draw each and recover private seats af
    assert.equal(results[0].version,results[1].version)
    const ws=await socket(code)
    try{
-    const reply=JSON.parse(await send(ws,JSON.stringify({...guest,code,leaseEpoch:seat.leaseEpoch,action:'view'})))
+    const reply=JSON.parse(await send(ws,JSON.stringify({...guest,code,leaseEpoch:seat.leaseEpoch,resumeToken:seat.resumeToken,action:'view'})))
     assert.equal(reply.status,200)
     assert.equal(reply.data.me,seat.me)
     assert.equal(reply.data.step,saved.step)

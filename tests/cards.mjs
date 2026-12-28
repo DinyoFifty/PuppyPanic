@@ -285,6 +285,27 @@ test('Future variants respect short piles, stay private and expose only valid or
   }else {choose(0,'ok');assert.deepEqual(r.deck,deck)}
  }
 })
+test('A draw pays one turn before placement, including a draw intercepted by another player',()=>{
+ for(const debt of [1,2,4])for(const intercepted of [false,true]){
+  const {r,p,s,act,choose}=table(false)
+  r.deck=['boom','see','dog4']
+  r.debt=debt
+  const saver=intercepted?1:0
+  p[saver].hand=hand('defuse')
+  if(intercepted)p[0].claim={by:p[1].id,card:'take'}
+  assert(!s(0).turnEnding)
+  act(0,'draw')
+  choose(saver,s(saver).prompt.options[0].v)
+  const placement=s(saver)
+  assert.equal(placement.prompt.kind,'insert')
+  assert.equal(placement.active,p[0].id)
+  assert.equal(placement.turnEnding,true)
+  choose(saver,'1')
+  assert(!s(0).turnEnding)
+  assert.equal(s(0).active,p[debt===1?1:0].id)
+  assert.equal(s(0).debt,Math.max(1,debt-1))
+ }
+})
 test('A bad reorder or secret insertion leaves the pending choice intact',()=>{
  const {r,p,play,act,choose,reject}=table()
  p[0].hand=hand('alter','zombie')

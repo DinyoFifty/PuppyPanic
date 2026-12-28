@@ -7,8 +7,9 @@ import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
 export type Row={version:number;code:string;data:string;stamp:string;touched:number;expires_at:number|null;checkpoint:string|null;presence:string|null;quarantined:number}
-type Peer={ordered?:boolean;resumeToken?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
-export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number}
+type Peer={ordered?:boolean;resumeToken?:string;hostKey?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
+type SeatClaim={id:string;guest:string;tab:string;target:string;match:string;until:number;token?:string}
+export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number;requests?:SeatClaim[]}
 export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
  console.info('room',JSON.stringify({event,at:now}))
@@ -416,6 +417,9 @@ export function presence(row?:Row):Presence{
   const p=JSON.parse(row.presence) as Presence
   if(Number.isSafeInteger(p.next)&&p.seats&&!Array.isArray(p.seats)&&typeof p.seats==='object'&&
     (p.sleep==null||Number.isFinite(p.sleep))&&(p.absent==null||Number.isFinite(p.absent))&&
+    (p.requests==null||Array.isArray(p.requests)&&p.requests.length<=10&&p.requests.every(q=>
+     validPlayerId(q.id)&&validPlayerId(q.tab)&&typeof q.guest==='string'&&typeof q.target==='string'&&typeof q.match==='string'&&
+     Number.isSafeInteger(q.until)&&(q.token==null||validPlayerId(q.token))))&&
     Object.values(p.seats).every(s=>Number.isSafeInteger(s.epoch)&&s.epoch>=0&&Number.isFinite(s.at)&&
       (s.ordered==null||typeof s.ordered==='boolean')&&
       (s.resumeToken==null||validPlayerId(s.resumeToken))&&
@@ -445,10 +449,11 @@ export function touch(r:Room,p:Presence,s:Seat,c:Command,now:number){
  p.next=Math.max(p.next,epoch)
  if(p.next)r.leaseCounter=p.next
  const hidden=['disconnect','pause','save'].includes(c.action)
- // This private capability lives only in the room's presence record. Keep it
- // stable across retries and tab transfers. Never put it in a public Seat.
+ // The host backup belongs to the room, including the gap between rounds.
+ // Only the browser session expires at round end. Neither belongs in Seat.
  const enroll=tab&&c.reclaim&&['create','join','rejoin','view'].includes(c.action)
  p.seats[s.id]={tab,epoch,at:now,seq:c.visibilitySeq??0,hidden,
+  hostKey:s.id!==r.host?undefined:validPlayerId(old?.hostKey)?old.hostKey:tab?crypto.randomUUID():undefined,
   ordered:old?.epoch===epoch&&old.ordered||tab&&c.ordered&&enroll||undefined,
   resumeToken:r.phase==='end'?undefined:old?.resumeToken??(enroll?crypto.randomUUID():undefined),
   actionSeq:old?.epoch===epoch?old.actionSeq:undefined}
@@ -464,7 +469,8 @@ export function updateHost(r:Room,p:Presence,now:number,waking:boolean){
  }
  delete p.sleep
  if(active.some(s=>s.id===r.host)){delete p.absent;return false}
- if(waking||p.absent==null)p.absent=now
+ if(waking)p.absent=now
+ else if(p.absent==null)p.absent=Math.min(now,p.seats[r.host]?.at??now)
  if(now-p.absent<hostGraceMs)return false
  r.host=active[0].id
  delete p.absent
@@ -475,6 +481,13 @@ export function playerView(r:Room,guest:string|null,p:Presence,now:number,versio
  v.version=version
  v.leaseEpoch=p.seats[v.me]?.epoch
  if(issue&&guest!==null&&r.phase!=='end')v.resumeToken=p.seats[v.me]?.resumeToken
+ if(guest!==null&&v.me===r.host&&r.phase!=='end'&&!v.spectator){
+  const key=p.seats[v.me]?.hostKey
+  if(key&&validPlayerId(key))v.hostKey=key
+ }
+ if(guest!==null&&r.phase==='play'){
+  if(v.me===r.host&&p.requests?.length)v.seatRequests=p.requests.filter(q=>!q.token&&q.target!==r.host).map(({id,target})=>({id,target}))
+ }
  v.sleeping=p.sleep!=null
  for(const [i,s] of r.players.entries())if(!s.bot)v.players[i].connected=connected(p,s,now)
  return v

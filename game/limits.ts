@@ -7,7 +7,7 @@ export async function digest(key:string){
 }
 export async function permitted(db:GameDatabase,action:string,guest:string|undefined,ip:string|null,now:number){
  const bucket=Math.floor(now/10000)
- const entry=['join','create','rejoin','pups','socket'].includes(action)
+ const entry=['join','create','rejoin','requestSeat','pups','socket'].includes(action)
  const group=entry?'entry':'write'
  async function allow(key:string,limit:number){
   const result=await db.prepare(`INSERT INTO game_limits(subject,bucket,hits) VALUES(?,?,1)

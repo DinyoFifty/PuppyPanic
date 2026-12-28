@@ -5,8 +5,8 @@ import {About} from './about'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
-import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
-import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,CardSet,Share,Paused,ExitOptions} from './ui'
+import {botPace,normalizeCode,twinsEnabled,soloHost,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
+import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,CardSet,Share,Paused,ExitOptions,LobbySeatChoice,RecoveryShortcut} from './ui'
 import {soundChange} from './effects'
 import type {ReceivedView} from './play'
 import {Preferences,SettingsPanel} from './preferences'
@@ -19,7 +19,7 @@ import {rememberTrigger} from './modal'
 import {PullPuppy} from './pull-puppy'
 import {allowsBoardPull,bindBoardPull,preserveRoomScroll,reloadBoard,takeBoardReload,type BoardRefresh} from './room-scroll'
 
-import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
+import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft,safariRecoveryHint,sharedProfileKey} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {leavingTable,recap} from './recap'
 import {keepAwake} from './wake'
@@ -50,6 +50,9 @@ function replaceUrl(url:string){
 }
 class RequestError extends Error{
  constructor(message:string,readonly status:number,readonly superseded=false){super(message)}
+}
+class CheckLobbySeat extends Error{
+ constructor(readonly recover:boolean,readonly nameTaken:boolean){super()}
 }
 class InvalidSnapshot extends Error{
  constructor(){super();void telemetry.report('fallback.snapshot')}
@@ -99,6 +102,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[sending,setSending]=useState<Command|null>(null)
  const pendingAction=sending?.action??''
+ const [seatChoice,setSeatChoice]=useState<{join:Command;recover:boolean;nameTaken:boolean}>()
  const [celebrate,setCelebrate]=useState(false)
  const [awake,setAwake]=useState(()=>read('awake')!=='0')
  const busy=!!pendingAction
@@ -119,6 +123,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  // Give Home the first paint. Load the table immediately for an invite or saved seat.
  const [table,setTable]=useState<typeof import('./play')>()
  const [tableFailed,setTableFailed]=useState(false)
+ const [loadAttempt,tryLoad]=useState(0)
+ const [temporary,setTemporary]=useState(false)
+ const [safariBackup,setSafariBackup]=useState(false)
  const [loaded,setLoaded]=useState(()=>typeof document!=='undefined'&&document.readyState==='complete')
  const onHome=!!home&&!resume&&!r
  const warmTable=onHome&&loaded
@@ -137,7 +144,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   if(needsTable)void load()
   else frame=requestAnimationFrame(()=>{timer=window.setTimeout(load,0)})
   return()=>{active=false;cancelAnimationFrame(frame);clearTimeout(timer)}
- },[warmTable,needsTable,table])
+ },[warmTable,needsTable,table,loadAttempt])
  const menuVisible=!!home&&!resume&&(!r||r.phase==='lobby')
  useEffect(()=>{
   if(menuVisible&&sound&&volume&&custom)void audio.prepareMenu()
@@ -236,8 +243,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     if(v.layoutVersion!==undefined||v.prompt?.draft)setTeamSession(n=>n+1)
     audio.restore()
    }
-   if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt))
+   if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt)){
     rooms.current?.bind(next)
+    setTemporary(v.phase!=='end'&&!rooms.current?.persisted(v.code))
+   }
    if(v.phase!==prev?.phase||v.match!==prev?.match){
     setCelebrate(!claim&&!document.hidden&&v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match)
    }
@@ -249,6 +258,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     save(leaseKey(v.code),String(v.leaseEpoch))
     try{broadcasts.current?.postMessage({code:v.code,epoch:v.leaseEpoch})}catch{}
    }
+   const query='?room='+v.code+(v.spectator?'&watch=1':'')
+   if(location.search!==query||location.hash)replaceUrl(basePath+query)
    if(prev?.code===v.code&&prev.step===v.step&&prev.match===v.match&&!claim){
     paint(v)
     return
@@ -267,10 +278,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    soundChange(audio,prev,v)
    paint(v,fastBot&&!claim&&prev?.match===v.match&&prev.phase===v.phase&&prev.pausedAt==null&&!prev.prompt)
    if(!v.spectator&&(claim||prev?.code!==v.code||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt))rooms.current?.remember(v)
-   const query='?room='+v.code+(v.spectator?'&watch=1':'')
-   if(location.search!==query||location.hash)replaceUrl(basePath+query)
  },[audio,leaseKey,lost,paint,supersede])
- const reset=useCallback(()=>{
+ const reset=useCallback((initial='')=>{
    if(current.current&&!current.current.spectator&&!revoked.current)rooms.current?.home(current.current.code)
    socket.current?.stop()
    lock.current=speedLock.current=null;setSpeedPending(false);setSending(null)
@@ -280,28 +289,30 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    if(current.current)audio.effect('leave')
    revoked.current=false;setMirror('');setWaking(false);setExhausted(false)
    if(current.current){telemetry.crumb('home');debug('phase',current.current.phase,'home')}
-   cancelPaint();current.current=null;setRoom(null);show('');setOffline(false);setError('')
-   replaceUrl(basePath)
+   cancelPaint();current.current=null;setRoom(null);setTemporary(false);show('');setOffline(false);setError('')
+   replaceUrl(basePath+(initial?'?room='+initial:''))
    setSaved(rooms.current!.list())
-   setHome({...identity.current!.latest(),initial:''})
+   setHome({...identity.current!.latest(),initial})
  },[audio,cancelPaint,stopReads])
  const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand,ctl=new AbortController(),pollTimeout?:number):Promise<T>{
    if(erased.current)throw Error('Guest retired')
    let start=Date.now()
    const action=cmd.action,room=current.current
    const claim=['create','join','rejoin'].includes(action)
-   const bound='code' in cmd&&!!cmd.code&&action!=='pups'&&action!=='forget'&&action!=='spectate'
+   const watching=action==='spectate'||action==='requestSeat'||action==='cancelSeat'
+   const bound='code' in cmd&&!!cmd.code&&action!=='pups'&&action!=='forget'&&!watching
    if(room&&bound&&!claim&&lost(room))throw new RequestError('Another tab controls this seat.',409,true)
-   if(room?.spectator&&bound)throw new RequestError('Watching is read-only.',403)
-   const lease=claim||bound?{tabId:tab.current,visibilitySeq:sequence.current,
+   const pickup=cmd.action==='rejoin'&&(cmd.requestId||cmd.hostKey)
+   if(room?.spectator&&bound&&!pickup)throw new RequestError('Watching is read-only.',403)
+   const lease=claim||bound||watching?{tabId:tab.current,visibilitySeq:sequence.current,
     leaseEpoch:claim?('leaseEpoch' in cmd?cmd.leaseEpoch:undefined):room?.leaseEpoch}:{}
    const code='code' in cmd?cmd.code:undefined
-   const session=claim&&code?rooms.current?.credentials(code):undefined
+   const session=(claim||action==='view')&&code&&!pickup?rooms.current?.credentials(code):undefined
    const body=JSON.stringify({...session,...cmd,...lease,ordered:claim||undefined,reclaim:claim||action==='view'||undefined,playerId:playerId.current})
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
-   const reply=polling?await channel?.read(body,pollTimeout?fastSocketMs:undefined,ctl.signal):undefined
+   const reply=polling&&(watching||session?.resumeToken)?await channel?.read(body,pollTimeout?fastSocketMs:undefined,ctl.signal):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
    const timer=setTimeout(()=>{
     if(!ctl.signal.aborted)void telemetry.report('fetch.timeout')
@@ -310,7 +321,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
    if(background)reads.current.add(ctl)
    try{
-    let status:number,data:{reload?:boolean;deleted?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
+    let status:number,data:{reload?:boolean;deleted?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean;seatChoice?:string;nameTaken?:boolean}
     let protocol=reply?.protocol,build=reply?.build
     if(reply){telemetry.crumb('socket');status=reply.status;data=reply.data as typeof data}
     else{
@@ -333,6 +344,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      socket.current?.stop();updateRequired('protocol')
      throw new ProtocolMismatch('Game protocol changed. Reload to reconnect.',409)
     }
+    if(status===409&&action==='join'&&(data?.seatChoice==='recover'||data?.seatChoice==='away'))
+     throw new CheckLobbySeat(data.seatChoice==='recover',data.nameTaken===true)
     if(status>=400)throw new RequestError(typeof data?.error==='string'?data.error:'Could not connect.',status,!!data?.superseded)
     if(compatibility==='legacy'){
      if(claim&&basePath!=='/')setServerNotice('Server update pending. Keep this browser open.')
@@ -346,13 +359,13 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      }
     }
     if(action==='saved'&&!supportedSchema(data))throw new InvalidSnapshot()
-    if((bound||claim||action==='spectate')&&action!=='disconnect'&&action!=='leave'&&action!=='save'){
+    if((bound||claim||watching)&&action!=='disconnect'&&action!=='leave'&&action!=='save'){
      const v=data as View&{same?:boolean;ignored?:boolean}
      const expected='code' in cmd?cmd.code:undefined
      const ack=v?.code==null&&supportedSchema(v)&&(
       polling&&'step' in cmd&&cmd.step!==undefined&&v.same===true&&v.version===room?.version&&v.leaseEpoch===room?.leaseEpoch&&Number.isSafeInteger(v.now)||
       !claim&&v.ignored===true)
-     if(!ack&&(!validView(v)||expected&&v.code!==expected||!!v.spectator!==(action==='spectate')))throw new InvalidSnapshot()
+     if(!ack&&(!validView(v)||expected&&v.code!==expected||!!v.spectator!==watching))throw new InvalidSnapshot()
     }
     if(data?.now!=null&&Number.isSafeInteger(data.now))data.offset=clockOffset(data.now,start,Date.now())
     return data as T
@@ -414,13 +427,16 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     if(data.code)rooms.current!.remember(data)
     reset()
    }else if(data.code){
-    if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
+    const pickup=c.action==='rejoin'&&(c.requestId||c.hostKey)
+    if(prev?.spectator&&pickup)reset()
+    if(c.action==='join'||c.action==='create'||pickup)rooms.current!.joined(data.code)
     // A delayed speed acknowledgement is a poor clock sample.
     if(shownext(speed&&prev?.step===data.step?{...data,offset:prev?.offset}:data,claim,priorLease)===false){
      // A newer concurrent speed/action reply may already have won.
      if((current.current?.version??0)>(data.version??0))return
      throw new InvalidSnapshot()
     }
+    if(c.hostKey)setSeatChoice(undefined)
     if(speed&&(data.botTier??0)===c.botTier)setError('Bot speed didn’t change. Try again.')
     if(speed||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
@@ -428,6 +444,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    return true
   }catch(e){
    if(expired())return
+   if(e instanceof CheckLobbySeat){
+    setSeatChoice({join:c,recover:e.recover,nameTaken:e.nameTaken})
+    return
+   }
    if(!(e instanceof RequestError)||e.status>=500){
     if(prev&&!revoked.current){setOffline(true);window.dispatchEvent(new Event('ep-resync'))}
     else setError('Connection interrupted. Try again.')
@@ -441,9 +461,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     return
    }
    const code=c.code||prev?.code
-   if(code&&[403,404,410,422].includes(e.status)&&!prev?.spectator&&c.action!=='spectate'){
+   if(code&&!c.hostKey&&[403,404,410,422].includes(e.status)&&!prev?.spectator&&c.action!=='spectate'){
     const leaving=c.action==='forget'||c.action==='leave'
     setSaved(rooms.current!.drop(code,leaving||e.status===410))
+    if(!leaving&&(e.status===403||e.status===410)&&(prev||c.action==='rejoin')){
+     reset(code)
+     if(prev)setError('This browser no longer controls that seat. You can watch and request it again.')
+     return
+    }
     if(prev)reset()
     if(leaving)return true
    }
@@ -463,6 +488,11 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    let stopWake:(()=>void)|undefined
    const updated=(event:MessageEvent)=>{
     if(event.data?.type==='ep-build'&&event.data.build!==gameBuild){
+     const room=current.current
+     if(room?.phase==='play'&&!room.spectator&&!rooms.current?.persisted(room.code)){
+      setServerNotice('Update available. Finish the game before reloading this tab.')
+      return
+     }
      socket.current?.stop()
      updateRequired('client')
     }
@@ -493,8 +523,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    function network(){setDisconnected(!navigator.onLine)}
    window.addEventListener('offline',network)
    window.addEventListener('online',network)
+   const showSafariKey=safariRecoveryHint(navigator.userAgent)
    const start=async({profile,persistent,recovered,known}:Awaited<ReturnType<typeof openProfile>>)=>{
     if(!live)return
+    setSafariBackup(showSafariKey)
     tab.current||=crypto.randomUUID()
     playerId.current=profile.playerId
     identity.current=session=new ProfileSession(profile,cmd=>request<PlayerProfile|null>(cmd))
@@ -504,9 +536,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     const code=roomLink(location.search,location.hash)||(!location.search&&!location.hash?cache.active():'')
     const watching=new URLSearchParams(location.search).get('watch')==='1'
     const initial=code&&(!cache.dismissed(code)||watching)?code:''
-    if(code&&!initial)replaceUrl(basePath)
+    // A dismissed invite may still be watched. Never reclaim it implicitly.
     const homeFields=({nickname,avatarId}:PlayerProfile)=>({
-     nickname:code?nickname:nicknameDraft(nickname,location.hash),avatarId,initial
+     nickname:code?nickname:nicknameDraft(nickname,location.hash),avatarId,initial:code
     })
     const localHome=homeFields(profile)
     setHome(localHome)
@@ -579,7 +611,11 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
       finish()
       if(e.superseded&&!watching){setMirror(initial);return}
       if(e instanceof ProtocolMismatch)return // Keep the invite URL for the reload.
-      if(e.status===403&&!watching)return // Invite without a seat. Offer Watch game.
+      if(!watching&&(e.status===403||e.status===410)){
+       if(location.hash)replaceUrl(basePath+'?room='+initial)
+       if(e.status===410)cache.drop(initial,true)
+       return // Keep the room code and offer Watch game.
+      }
       if(!watching&&[404,410,422].includes(e.status))cache.drop(initial,e.status===410)
       reset()
       if(e.status!==410)setError(e.message)
@@ -687,6 +723,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    if(!hasHome)return
    const cache=rooms.current!
    const changed=(e:StorageEvent)=>{
+    if(e.key==='ep.'+sharedProfileKey(playerId.current)&&e.newValue==='1')setSafariBackup(false)
     if(e.key==='ep.guest'&&e.oldValue===playerId.current&&e.newValue===null){
      // Only an authenticated server response may confirm erasure.
      void request({action:'profile'}).catch(()=>{})
@@ -777,7 +814,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    return room
   }
   function savedSeat(room:View){
-   return location.search==='?room='+room.code&&read('guest')===playerId.current&&
+   return location.search==='?room='+room.code&&rooms.current?.persisted(room.code)&&
     !!room.leaseEpoch&&rooms.current?.credentials(room.code)?.resumeEpoch===room.leaseEpoch
   }
   pullRefresh.current=()=>{
@@ -858,7 +895,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     if(e instanceof RequestError&&e.superseded){supersede();return}
     if(e instanceof RequestError&&([403,404,410,422].includes(e.status)||old.spectator&&e.status===400)){
      if(!old.spectator)rooms.current!.drop(roomCode,e.status===410)
-     reset();setError(e.message)
+     if(!old.spectator&&(e.status===403||e.status===410)){
+      reset(roomCode)
+      setError('This browser no longer controls that seat. You can watch and request it again.')
+     }
+     else{
+      reset()
+      setError(old.spectator&&old.closesAt&&e.status===404?'Room closed. No player reconnected in time.':e.message)
+     }
     }else{
      // Keep the last good table and retry a full snapshot. Repeated bad
      // data gets Retry/Home immediately instead of a long reconnect loop.
@@ -916,9 +960,23 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   function wake(){
    if(document.hidden||stop||revoked.current||!navigator.onLine)return
    if(current.current&&lost(current.current)){supersede();return}
+   // Focus can return from a dialog without a visibility change. Probe
+   // immediately but keep the lease and any in-flight action's reply valid.
+   if(!hidden&&!recover&&!failures){
+    const seq=sequence.current
+    void channel.wake().then(()=>{
+     if(stop||hidden||seq!==sequence.current||revoked.current||recover)return
+     cancelPoll();full=true;void poll()
+    })
+    return
+   }
    sequence.current++;cancelPoll();cancelPaint()
-   hidden=false;full=true;recover=true;failures=0;channel.rebind()
-   setDisconnected(false);setExhausted(false);setWaking(true);void poll()
+   hidden=false;full=true;recover=true;failures=0
+   setDisconnected(false);setExhausted(false);setWaking(true)
+   const seq=sequence.current
+   void channel.wake().then(()=>{
+    if(!stop&&!hidden&&seq===sequence.current&&!revoked.current)void poll()
+   })
   }
   const unbind=onRoomWake(wake)
   const visible=()=>{if(document.hidden)hide()}
@@ -943,7 +1001,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    window.removeEventListener('ep-pace',paceChanged)
    window.removeEventListener('ep-resync',resync)
   }
- },[roomCode,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
+ },[roomCode,r?.spectator,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
  const statsView=modal==='stats'||modal==='review'?modal:r?.phase==='end'&&!r.spectator?'end':''
  useEffect(()=>{
   if(!statsView)return
@@ -998,6 +1056,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
  if(outdated)return <main><section className="paper finish">
   <h2>{outdated==='protocol'?'Game versions differ':'Game updated'}</h2>
+  {temporary&&<p>This seat is only in this tab. After reloading, ask the host to approve a seat request.</p>}
   <p>{outdated==='protocol'?'The server needs a different game protocol. Reload to reconnect to this room.':'Reload to use the new version and reconnect.'}</p>
   <button className="big gold" onClick={()=>location.reload()}>Reload room</button>
  </section></main>
@@ -1005,7 +1064,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   <h2>Playing in another tab</h2>
   <p>This tab has stopped sending moves.</p>
   <button className="big gold" disabled={busy||disconnected} onClick={()=>send({action:'rejoin',code:mirror})}>Play here</button>
-  <button className="big plain" onClick={reset}>Back to home</button>
+  <button className="big plain" onClick={()=>reset()}>Back to home</button>
   {error&&<p role="alert">{error}</p>}
  </section></main>
  // Keep the felt and recovery controls mounted while a pull restores the seat.
@@ -1024,19 +1083,22 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   data-sending={r?.phase==='play'&&!blocked&&(busy&&pendingAction!=='arrange'||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
   <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
   {(refreshing||r&&home&&!resume)&&<Scene home={false}/>}
-  {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
+  {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}>
+   {(temporary||safariBackup)&&r?.phase==='lobby'&&<RecoveryShortcut r={r} busy={unavailable}/>}
+  </Header>}
   {refreshing?<span className="handAssist" role="status">Refreshing game…</span>:
-   !r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+   !r?home&&!resume?<Landing key={home.initial} preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={readRoom} send={send} busy={unavailable}
+    !r.spectator&&r.phase==='lobby'?<Lobby r={r} temporary={temporary} readRoom={readRoom} send={send} busy={unavailable}
       savingBots={!blocked&&(pendingAction==='bot'||pendingAction==='kick')} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
     !table?<div className="connecting" role="status">{tableFailed?
-     <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
+     <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>{setTableFailed(false);tryLoad(n=>n+1)}}>Retry</button></>:
      <p>Loading table…</p>}</div>:
-    r.spectator?<table.Spectator r={r} home={reset}/>:
+    r.spectator?<table.Spectator r={r} send={send} busy={unavailable} home={()=>reset()}/>:
     r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {!r&&modal==='about'&&<About close={close} erase={erase}/>}
+  {!r&&seatChoice&&<LobbySeatChoice {...seatChoice} send={send} busy={unavailable} close={()=>setSeatChoice(undefined)}/>}
   {modal&&modal!=='about'&&<Modal title={titles[modal]} close={close} wide={modal==='help'} collapseTitle={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
    {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
@@ -1056,10 +1118,11 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
+   {temporary&&(modal==='exit'||modal==='share')&&<p role="status"><strong>This seat is only in this tab.</strong> {r&&soloHost(r)?'Save your private recovery code before closing it.':'Keep it open. If you lose it, use Watch game and ask the host to approve your seat.'}</p>}
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='share'&&<><Share r={r} expanded/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {table&&r&&historyOpen&&<table.HistoryPanel away={away} r={r} section={modal} key={r.match}/>}
-   {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
+   {table&&r&&modal==='players'&&<table.TeamRoster key={r.match} r={r} send={send} busy={unavailable}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
   {canPull&&<div className="pullPuppy" ref={puppy} role="status">

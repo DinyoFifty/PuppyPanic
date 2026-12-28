@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 'use client'
+import {createPortal} from 'react-dom'
 import {lazy,memo,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
-import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
+import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,ClipboardPaste,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import type {DiscardSlot} from './card-motion'
 import {ActionButton} from './pending'
@@ -12,15 +13,17 @@ import {deckPreview,pendingToggle,previewSetup,switchQueue,type Toggle,type Swit
 import {botQueue,previewBots,type BotEdit} from './lobby-bots'
 import {Modal} from './modal'
 import {MovingRows} from './row-motion'
-import {bindHomeKeyboard} from './home-keyboard'
+import {bindEditor,bindHomeKeyboard} from './home-keyboard'
+import {cardSearch} from './hand-order'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
 import {settlePrint,inks,cardPrint,backArt,faceArt,explosionEdition,explosions,printGrid,type BackKind} from './artwork'
-import {QrCode,Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {QrCode,Settings,SlidersHorizontal,Pause,Save,House,Search} from 'lucide-react'
+import {cards} from '../game/model'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
-import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
+import {normalizeCode,validRoomCode,roomHours,soloHost,type SavedRoom} from '../game/model'
 import {read,save} from './identity'
-import {limitName,validAvatar,type ProfileFields} from '../game/profile'
+import {limitName,validAvatar,validPlayerId,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
@@ -282,7 +285,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(!nickname){setWarn('name');nameBox.current?.focus({preventScroll:true});return}
   if(join&&!validRoomCode(code)){setWarn('code');codeBox.current?.focus({preventScroll:true});return}
   if(nickname!==name.trim())rename(nickname)
-  setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
+  setWarn('');send(join?{action:'join',name:nickname,dog,code,v:'checkSeat'}:{action:'create',name:nickname,dog})
  }
  const heading=<>
    {/* Keep the keyboard layout stable until WebKit delivers the click. */}
@@ -331,12 +334,151 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
     {full&&!playing&&<span id="roomFull" role="status">Room full</span>}
    </div></>}
    {warning&&<div id="entryWarning" role="alert" className="warning">{warning}</div>}
-   {watchOnly?<p>This browser has no seat here. Reopen the original tab or watch until the next round.</p>:
+   {watchOnly?<p>Watch the game to request an away player’s seat or a bot. The host approves each request.</p>:
     <button className="big gold" data-ripple="" disabled={busy||full&&!playing} type="submit"><i aria-hidden="true"/><span className="roomAction">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</span></button>}
    {playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
+   {join&&<RecoverHost send={send} busy={busy}/>}
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><span className="roomAction"><KeyRound/> Join room</span></button>}
   </form>
  </section>
+}
+// A single private copy contains both pieces. Never append it to an invite
+// or show the secret in the lobby, where the host may be sharing a screen.
+function privateRecoveryCode(r:View){
+ if(r.hostKey&&r.me===r.host&&!r.spectator&&soloHost(r))return {key:r.hostKey,backup:r.code+'-'+r.hostKey}
+}
+async function copyRecoveryCode(backup:string){
+ try{await navigator.clipboard.writeText(backup);return 'copied' as const}
+ catch{return 'manual' as const}
+}
+export function RecoveryShortcut({r,busy}:{r:View;busy:boolean}){
+ const code=privateRecoveryCode(r)
+ const [feedback,setFeedback]=useState<'copied'|'manual'>()
+ useEffect(()=>{
+  if(!feedback)return
+  const timer=window.setTimeout(()=>setFeedback(undefined),feedback==='copied'?2400:4500)
+  return()=>window.clearTimeout(timer)
+ },[feedback])
+ if(!code)return null
+ return <>
+  <div className="recoveryShortcut">
+   <button type="button" className="glass" disabled={busy} onClick={async()=>setFeedback(await copyRecoveryCode(code.backup))} aria-label="Copy recovery key" title="Copy private recovery code">
+    {feedback==='copied'?<Check/>:<KeyRound/>}<span>Copy key</span>
+   </button>
+  </div>
+  {feedback&&<div className="toast" role="status">{feedback==='copied'?'Recovery key copied. Keep it private.':'Copy blocked. Open Save and tap Copy private recovery code for manual copying.'}</div>}
+ </>
+}
+function HostBackup({r,send,busy}:{r:View;send:Act;busy:boolean}){
+ const [notice,setNotice]=useState<{key:string;status:'copied'|'manual'|'confirm'|'failed'}>()
+ const code=privateRecoveryCode(r)
+ if(!code)return null
+ const {key,backup}=code
+ const status=notice?.key===key?notice.status:notice?'replaced':''
+ async function copy(){
+  setNotice({key,status:await copyRecoveryCode(backup)})
+ }
+ async function replace(){
+  if(!await send({action:'rotateHostCode'}))setNotice({key,status:'failed'})
+ }
+ if(status==='confirm')return <div className="hostBackup">
+  <small role="alert">Replace your private code? The saved code will stop working immediately.</small>
+  <div className="row">
+   <button type="button" className="pill" disabled={busy} onClick={()=>setNotice(undefined)}>Cancel</button>
+   <ActionButton type="button" action="rotateHostCode" pendingLabel="Replacing…" className="pill" disabled={busy} onClick={replace}>Replace code</ActionButton>
+  </div>
+ </div>
+ return <div className="hostBackup">
+  <button type="button" className="pill" disabled={busy} onClick={copy}><KeyRound size={17}/>Copy private recovery code</button>
+  <small role="status">{status==='copied'?'Copied with room code. Save it in your password manager. Never share it.':
+   status==='manual'?'Copy unavailable. Stop screen sharing before revealing the code.':
+   status==='replaced'?'Code replaced. Copy and save your new code.':
+   status==='failed'?'Couldn’t confirm the replacement. Reconnect and copy the current code.':
+   'Save this once in your password manager. Reuse it while you host this room solo.'}</small>
+  {status==='manual'&&<details><summary>Reveal private code</summary><input className="manual" aria-label="Private recovery code" readOnly value={backup} onFocus={e=>e.target.select()}/></details>}
+  <button type="button" className="replaceCode" disabled={busy} onClick={()=>setNotice({key,status:'confirm'})}>Generate new code</button>
+ </div>
+}
+type RecoveryProps={send:Act;busy:boolean;room?:string}
+export function LobbySeatChoice({join,recover,nameTaken,send,busy,close}:{
+ join:Command;recover:boolean;nameTaken:boolean;send:Act;busy:boolean;close:()=>void
+}){
+ const [returning,setReturning]=useState(false)
+ if(returning)return <HostRecoveryDialog room={join.code} send={send} busy={busy} close={close}/>
+ return <Modal title="Returning to this room?" close={close}>
+  <p>{recover?'The host is away. If that’s you, use your private code to get your seat back.':
+   'A player is away. If that’s you, reopen your original tab or ask the host to remove your old seat before joining again.'}</p>
+  <p>{nameTaken?'That nickname already has a seat.':'Joining as a new player leaves the away seat in the room.'}</p>
+  {recover&&<button className="big mint" disabled={busy} onClick={()=>setReturning(true)}><KeyRound/>Recover my seat</button>}
+  {nameTaken?<button className="big" onClick={close}>Change nickname</button>:
+   <button className="big" disabled={busy} onClick={()=>{close();void send({...join,v:'newSeat'})}}>Join as a new player</button>}
+ </Modal>
+}
+export function RecoverHost(props:RecoveryProps){
+ // Keep the dialog outside the join form's color and keyboard layout.
+ const [surface,setSurface]=useState<HTMLElement|null>(null)
+ return <>
+  <button type="button" className="pill recoverHost" disabled={props.busy} onClick={e=>setSurface(e.currentTarget.closest('main')??document.body)}><KeyRound size={17}/>Recover host seat</button>
+  {surface&&createPortal(<HostRecoveryDialog {...props} close={()=>setSurface(null)}/>,surface)}
+ </>
+}
+function HostRecoveryDialog({send,busy,room,close}:RecoveryProps&{close:()=>void}){
+ const [warning,warn]=useState('')
+ const [corrected,setCorrected]=useState(false)
+ const field=useRef<HTMLInputElement>(null)
+ useLayoutEffect(()=>bindEditor(field.current),[])
+ function parse(value:string){
+  const raw=value.trim()
+  const code=normalizeCode(raw.slice(0,7)),hostKey=raw.slice(8).toLowerCase()
+  if(validRoomCode(code)&&raw[7]==='-'&&validPlayerId(hostKey)&&(!room||code===room))return {code,hostKey}
+ }
+ function edited(){if(warning)setCorrected(true);warn('')}
+ async function paste(){
+  const input=field.current
+  if(!input||busy)return
+  try{
+   const value=await navigator.clipboard.readText()
+   if(input!==field.current)return
+   if(!parse(value)){
+    warn('Copy the full private recovery code for this room, then tap Paste.')
+    return
+   }
+   input.value=value.trim()
+   edited()
+   input.blur()
+  }catch{
+   if(input!==field.current)return
+   input.focus()
+   warn('Touch and hold the code field, then choose Paste.')
+  }
+ }
+ async function recover(){
+  if(busy)return
+  setCorrected(false)
+  const backup=parse(field.current?.value??'')
+  if(!backup){
+   warn('Paste the full private recovery code for this room, including its first seven characters.')
+   return
+  }
+  warn('')
+  if(!await send({action:'rejoin',...backup}))warn('Check your code and connection. The solo host must be away and the room still open.')
+ }
+ return <Modal title="Recover host seat" close={close} dock={
+   // Keep focus until click so closing the keyboard can't move the paste target mid-tap.
+   <button type="button" className="pill recoverySuggestion" disabled={busy}
+    onPointerDown={e=>{if(e.isPrimary&&e.button===0)e.preventDefault()}} onClick={paste}>
+    <ClipboardPaste aria-hidden="true"/>Paste recovery code
+   </button>
+  }>
+   <p>Paste your private recovery code, including the room code.</p>
+   <div className="recoveryInput">
+    <input type="password" className="manual" aria-label="Private recovery code" placeholder="Private code" ref={field} autoComplete="one-time-code" enterKeyHint="go" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={64}
+     onChange={edited} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void recover()}}}/>
+    <button type="button" className="pill" disabled={busy} onClick={paste}>Paste</button>
+   </div>
+   {warning&&<p role="alert">{warning}</p>}
+   <button type="button" className="big mint" disabled={busy} data-repeat={corrected?'':undefined} onClick={recover}>Return to my seat</button>
+  </Modal>
 }
 type SaveProps={r:View;send:Act;busy:boolean;home:()=>void}
 export function Paused({r,send,busy,home,show}:SaveProps&{show:(s:string)=>void}){
@@ -344,9 +486,11 @@ export function Paused({r,send,busy,home,show}:SaveProps&{show:(s:string)=>void}
  return <section className="paper finish paused">
   <div className="pauseIcon"><Avatar dog={active?.dog??0}/><Pause fill="currentColor"/></div>
   <h2>Game paused</h2>
+  <HostBackup r={r} send={send} busy={busy}/>
   <p>Round {r.round} · Turn {r.turn} · {r.pile} cards left</p>
   <p>{r.me===r.host?'Wait for your friends to return, then resume play.':'Waiting for '+host?.name+' to resume play.'} All timers are frozen.</p>
   {r.me===r.host&&<ActionButton action="resume" pendingLabel="Resuming…" className="big gold" onClick={()=>send({action:'resume'})} disabled={busy}><Play fill="currentColor"/>Resume play</ActionButton>}
+  {r.me===r.host&&<button className="big plain" onClick={()=>show('players')}><UsersRound/>{r.seatRequests?.length?'Review seat requests':'Manage players'}</button>}
   <button className="big mint" onClick={()=>show('share')}><Link2/>Share room link</button>
   <button className="big plain" disabled={busy} onClick={home}><House/>Back to home</button>
   <small>Reopen in this browser within {roomHours.play} hours after everyone disconnects.</small>
@@ -358,7 +502,8 @@ export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void})
  const canLeave=!playing||r.players.some(q=>q.id!==r.me&&!q.bot&&!q.away)
  return <>
   <p>{paused?'The game will stay paused. Back to home keeps your seat.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave, a bot takes your seat for the rest of the round.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat. You can rejoin while the lobby is open.':'Return home to keep the results and your seat for the next round.'}</p>
-  <p>Return in this browser within {roomHours[r.phase]} hours after everyone disconnects.</p>
+  <p>{playing&&!paused?'If everyone disconnects, the room closes after '+(soloHost(r)?'2 minutes':'30 seconds')+'. Only a host pause saves it for 24 hours.':'Return in this browser within '+roomHours[r.phase]+' hours after everyone disconnects.'}</p>
+  <HostBackup r={r} send={send} busy={busy}/>
   {(canPause||!playing||paused)&&<ActionButton action={canPause?'pause':'save'} pendingLabel="Saving…" className="big gold" disabled={busy} onClick={canPause?()=>send({action:'pause'}):paused?home:()=>send({action:'save'})}><Save/>{paused?'Back to home':'Save & exit'}</ActionButton>}
   {canPause&&canLeave&&<p className="fine">If you leave, a bot takes your seat for the rest of the round. Another player becomes host.</p>}
   {canLeave&&<ActionButton action="leave" pendingLabel="Leaving…" className="big plain" disabled={busy} onClick={()=>send({action:'leave'})}>{playing?<><Bot/>Leave with a bot</>:'Leave room'}</ActionButton>}
@@ -529,8 +674,8 @@ export function useCounter(value:string|number,instant=false){
  },[value,instant])
  return <span className="counter"><span ref={reel}><i aria-hidden="true"/>{value}</span></span>
 }
-export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savingSetup,readRoom}:{
- r:View;send:Act;show:(s:string)=>void;busy:boolean;savingBots?:boolean;savingSetup:boolean;readRoom:()=>View|null
+export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=false,savingSetup,readRoom}:{
+ r:View;temporary:boolean;send:Act;show:(s:string)=>void;busy:boolean;savingBots?:boolean;savingSetup:boolean;readRoom:()=>View|null
 }){
  const host=room.host===room.me
  const [cardsOpen,openCards]=useState(false)
@@ -572,6 +717,7 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
    </MovingRows>
    </div>
    <Scoreboard r={r}/>
+   {temporary&&<HostBackup r={r} send={send} busy={busy}/>}
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
    {host?<ActionButton action="start" pendingLabel="Dealing…" className="big gold start" data-ripple="" data-ready={n>=2||undefined} data-saving-setup={n>=2&&(savingSetup||edits.length)?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><i aria-hidden="true"/><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</ActionButton>:<div className="waiting"><span className="shimmer">Waiting for the host to start…</span></div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
@@ -710,12 +856,39 @@ export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
  <Achievements stats={s}/>
  <p className="fine">Completed rounds, including bot games, count toward these stats. Use the same browser on this device to keep your guest profile. Clearing site data resets access.</p></>
 }
-function RoomGuide({r}:{r:View}){
+function CardLookup({r}:{r:View|null}){
+ const [query,search]=useState('')
+ const [showAll,setAll]=useState(false)
+ const room=showAll?null:r
+ const term=cardSearch(query.replaceAll('+','plus'))
+ const revive=room?.revive??true
+ const version=!room||room.phase==='lobby'?deckVersion:room.deckVersion??12
+ // Only the public setup determines membership, never a hand or the remaining pile.
+ const pool=room&&deckPreview(room).pool
+ const keys=(Object.keys(cards) as Key[]).filter(k=>{
+  if(k==='twins'&&!twinsEnabled)return false
+  if(pool&&!pool[k]&&!(k==='up'&&pool.implode)&&!((k==='god'||k==='devil')&&room?.packs.includes('good')))return false
+  return cardSearch(label(k,revive)).includes(term)
+ }).sort((a,b)=>label(a,revive).localeCompare(label(b,revive)))
+ return <>
+  {r&&<div className="guideScope" role="group" aria-label="Cards to search">
+   <button className="pill" aria-pressed={!showAll} onClick={()=>setAll(false)}>This room</button>
+   <button className="pill" aria-pressed={showAll} onClick={()=>setAll(true)}>Show all</button>
+  </div>}
+  <div className="findCard"><Search size={19}/><input type="search" ref={bindEditor} aria-label="Search cards by name" placeholder="Search cards by name" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>
+  <div role="status" className={keys.length?'handAssist':'fine'}>{keys.length?keys.length+(keys.length===1?' match':' matches'):room?'No matches in this room. Try Show all.':'No matching cards.'}</div>
+  {room&&!term?<DeckList r={room}/>:<div className="decklist">{keys.map(k=><details key={k}>
+   <summary><CardArt k={k} revive={revive}/>{label(k,revive)}</summary>
+   <p>{explain(k,revive,version)}</p>
+  </details>)}</div>}
+ </>
+}
+function RoomGuide({r}:{r:View|null}){
  // Keep expanded card descriptions intact when the player folds the guide.
  const [loaded,setLoaded]=useState(false)
  return <details className="more" onToggle={e=>{if(e.currentTarget.open)setLoaded(true)}}>
-  <summary>Cards in this room</summary>
-  {loaded&&<DeckList r={r}/>}
+  <summary>{r?'Cards in this room':'Search all cards'}</summary>
+  {loaded&&<CardLookup r={r}/>}
  </details>
 }
 export function Help({r}:{r:View|null}){
@@ -723,6 +896,7 @@ export function Help({r}:{r:View|null}){
  const shared=r&&teamOf(r,r.me)
  return <>
  <div className="helpintro"><Avatar dog={0}/><h3>Be the last player alive.</h3></div>
+ <RoomGuide r={r}/>
  <ol className="help">
  <li><strong>Set up a room.</strong> Choose a pup and a nickname. Create a room and send your invite link to the other players. The host starts the round.</li>
  <li><strong>Take a turn.</strong> Tap a teal card to read it. Confirm to play or tap it again to cancel. A gold outline shows a possible match. Draw when you’re done.</li>
@@ -731,7 +905,7 @@ export function Help({r}:{r:View|null}){
  <li><strong>Respond to a play.</strong> Check the target. You have up to {r?.reaction??10} seconds to pass or play Nope. A Nope can cancel another Nope. Set which plays prompt you in Match preferences.</li>
  <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. {shared?'Any teammate can move or sort cards for the whole team.':'Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement.'} Reset order restores deal order.</li>
  <li><strong>Check a steal.</strong> {shared?'A pair uses your team’s shared order.':'A pair uses your manual order, even when your view is sorted.'} Positions freeze when the picker opens. Only the two players{r?.teams?.length?' and their teammates':''} see the result, including a missed request. Tap the notice or discard pile to review your private history this round.</li>
- <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. Clearing site data loses your seat.</li>
+ <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. An unpaused game closes 30 seconds after everyone disconnects, or 2 minutes if you play alone with bots. For solo play, save your private recovery code before you leave. Paste it under Join room → Recover host seat. In multiplayer, if you lose your saved seat, open the invite, choose Watch game, then Reclaim seat. Confirm your request code with the host before they approve it.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
   <div className="helpintro"><CardArt k="curse"/><strong>Enable this in Game setup to add one copy for 2 to 5 players or two for 6 to 10.</strong></div>
@@ -759,7 +933,6 @@ export function Help({r}:{r:View|null}){
  <p><b>Clone.</b> On your turn, copy the top discard if you could legally play it. You cannot copy Clone or use it while dead or off turn, even for NOW cards. With Special combos, add Clone to one eligible card or two matching cards. The discard never counts. If it matches your Dog, select Clone first and your Dog last to leave the Dog on top. Selecting the Dog first leaves Clone on top.</p>
  <p><b>Armageddon.</b> Both special cards must be on the mat, even for a Clone play. The challenger secretly assigns the cards. The opponent keeps or swaps. God Dog can copy an action or save you, but cannot play Nope. In Zombie mode a save must bring back a dead player if one is available. Devil Dog demands a save and stays out of the draw pile.</p>
  <p>{r?.untimed?'Turns have no clock here. Nope and Clairvoyance still expire.':'After two minutes of inactivity the game draws for you or resolves your pending choice.'} The clock pauses when everyone disconnects. To keep the game going in your absence, choose Leave with a bot.</p></details>
- {r&&<RoomGuide r={r}/>}
  <p className="fine">Independent game. No publisher affiliation or endorsement.</p>
  </>
 }

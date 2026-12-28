@@ -1,4 +1,4 @@
-import {decodeLocal,encodeLocal} from './storage.ts'
+import {decodeLocal,encodeLocal,stored} from './storage.ts'
 import {normalizeCode,validRoomCode,type SavedRoom,type View} from '../game/model.ts'
 import {savedRoom,validPlayerId} from '../game/profile.ts'
 import {read,remove,save} from './identity.ts'
@@ -19,6 +19,7 @@ export class SavedRooms{
  private key:string
  private leftKey:string
  private left=new Set<string>()
+ private sessions=new Map<string,{resumeToken:string;resumeEpoch:number}>()
  private rows:SavedRoom[]=[]
  constructor(playerId:string){
   this.playerId=playerId
@@ -38,7 +39,7 @@ export class SavedRooms{
  credentials(code:string){
   if(!validRoomCode(code)||this.dismissed(code))return
   const key=this.sessionKey(code),raw=read(key)
-  if(!raw)return
+  if(!raw)return this.sessions.get(code)
   try{
    const s=decodeLocal(raw)
    if(s?.roomCode===code&&s.playerId===this.playerId&&validPlayerId(s.resumeToken)&&
@@ -46,6 +47,10 @@ export class SavedRooms{
     return {resumeToken:s.resumeToken,resumeEpoch:s.leaseEpoch as number}
   }catch{}
   remove(key)
+ }
+ persisted(code:string){
+  const key=this.sessionKey(code)
+  return stored('localStorage','ep.guest')===this.playerId&&!!read(key)&&stored('localStorage','ep.'+key)===read(key)
  }
  // Only an explicit Play here gesture can use a newer directory epoch.
  // Keep the last acknowledged credentials until the room accepts the claim.
@@ -71,6 +76,7 @@ export class SavedRooms{
  }
  private clearSession(code:string){
   this.home(code)
+  this.sessions.delete(code)
   remove(this.sessionKey(code))
  }
  bind({code,leaseEpoch,resumeToken,phase,pausedAt,spectator}:View){
@@ -79,6 +85,7 @@ export class SavedRooms{
   const token=resumeToken??this.credentials(code)?.resumeToken
   if(!validPlayerId(token)||!leaseEpoch)return
   const session={roomCode:code,playerId:this.playerId,resumeToken:token,leaseEpoch}
+  this.sessions.set(code,{resumeToken:token,resumeEpoch:leaseEpoch})
   if(!save(this.sessionKey(code),encodeLocal(session)))return
   if(phase==='play'&&pausedAt==null){save(this.activeKey,code);save('activeGuest',this.playerId)}
   else this.home(code)

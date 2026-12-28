@@ -94,14 +94,14 @@ test('Real WebSocket frame size and active reader count include only the wire en
  const p={playerId:crypto.randomUUID(),tabId:crypto.randomUUID(),name:'Test'}
  const origin='https://dinyofifty.github.io',base='https://worker.test/api/game'
  const start=await room.mf.dispatchFetch(base+'?protocol=1',{method:'POST',headers:{origin,'Content-Type':'application/json'},
-  body:JSON.stringify({...p,action:'create'})})
- const {code,leaseEpoch}=await start.json()
+  body:JSON.stringify({...p,action:'create',reclaim:true})})
+ const {code,leaseEpoch,resumeToken}=await start.json()
  const {webSocket:ws}=await room.mf.dispatchFetch(base+'/socket?room='+code+'&protocol=1',{headers:{origin,Upgrade:'websocket'}})
  ws.accept()
  const frame=await new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('No snapshot')),5000)
   ws.addEventListener('message',e=>{clearTimeout(timer);resolve(e.data)},{once:true})
-  ws.send(JSON.stringify({...p,code,leaseEpoch,action:'view'}))
+  ws.send(JSON.stringify({...p,code,leaseEpoch,resumeToken,action:'view'}))
  })
  const {metrics,ring}=await room.inspect(code)
  assert.equal(metrics.values.frameBytes.last,Buffer.byteLength(frame))

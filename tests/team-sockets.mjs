@@ -58,10 +58,10 @@ test('Private team frames reach only subscribed teammates on the current seat le
  r.queue=[{type:'order',who:r.active,controller:id(1),k:'alter',seq:r.deck.slice(0,3)}]
  const {code,match,step}=r,people=[],presence={next:r.players.length,seats:{}}
  for(const [i,p] of r.players.entries()){
-  const actor={code,playerId:crypto.randomUUID(),tabId:crypto.randomUUID(),leaseEpoch:i+1}
+  const actor={code,playerId:crypto.randomUUID(),tabId:crypto.randomUUID(),leaseEpoch:i+1,resumeToken:crypto.randomUUID()}
   people.push(actor)
   p.guest=await identity(actor)
-  presence.seats[p.id]={tab:actor.tabId,epoch:actor.leaseEpoch,hidden:false,seq:0}
+  presence.seats[p.id]={tab:actor.tabId,epoch:actor.leaseEpoch,resumeToken:actor.resumeToken,hidden:false,seq:0}
  }
  const seed=await mf.dispatchFetch('https://worker.test/seed',{method:'POST',body:JSON.stringify({room:r,presence})})
  assert.equal(seed.status,200)

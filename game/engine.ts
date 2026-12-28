@@ -166,6 +166,10 @@ function passControl(r:Room,to:string){
  r.active=to
  if(seat(r,to).hipBat)r.queue.push(job('batDiscard',to,{k:'hipBat'}))
 }
+// A drawn card can still need a decision before the paid turn is retired.
+function turnEnding(r:Room){
+ return r.queue.some(j=>j.type==='end'&&j.who===r.active)
+}
 function advance(r:Room,all=false,reverse=false){
  discardBarks(r)
  if(--r.debt<1||all||seat(r,r.active).dead){passControl(r,next(r));r.debt=1;r.attacked=false}
@@ -1440,8 +1444,7 @@ function autoAnswer(r:Room,p:Seat,now:number){
    if(bot(p)){
     // When another turn is still due, leave enough room for our draws.
     const active=seat(r,r.active)
-    const ending=r.queue.some(j=>j.type==='end'&&j.who===active.id)
-    const left=Math.max(0,r.debt-Number(ending))
+    const left=Math.max(0,r.debt-Number(turnEnding(r)))
     const recipient=left?active:seat(r,next(r))
     const mine=(recipient.claim?.by??recipient.id)===p.id
     // A bomb placed on top is easy to read. Vary the depth, aiming
@@ -1829,7 +1832,12 @@ export function apply(r:Room,guest:string,c:Command,now:number){
  }
  if(['leave','kick','forget'].includes(c.action)){
    const out=c.action==='kick'?r.players.find(q=>q.id===c.target):member
-   check(out&&(c.action!=='kick'||(isHost&&r.phase==='lobby'&&out!==member)),'Cannot remove this player.')
+   // Bind a confirmed removal to the round, even if a bot moved in transit.
+   // A delayed lobby request must never replace a newly dealt human seat.
+   check(out&&(c.action!=='kick'||isHost&&out!==member&&(
+    r.phase==='lobby'&&c.match==null||
+    r.phase==='play'&&!!r.match&&c.match===r.match&&!out.bot&&!out.away&&!out.removed
+   )),'Cannot remove this player.')
    if(r.phase==='lobby'){
      r.players=r.players.filter(q=>q!==out)
    }else{
@@ -1838,7 +1846,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      out.bot=true;out.away=true;out.guest='bot-'+id()
      delete out.prefs;delete out.layout
      r.shuffles=r.shuffles?.filter(x=>x.who!==out.id&&x.controller!==out.id)
-     log(r,out.name+' left the table.')
+     log(r,out.name+(c.action==='kick'?' was replaced by a bot.':' left the table.'))
    }
    if(out.id===r.host)r.host=r.players.find(q=>!bot(q))?.id||''
    if(out.id===r.first)r.first=r.host
@@ -2046,7 +2054,7 @@ export function view(r:Room,guest:string|null,now:number):View{
   turnSeats:players.map(q=>r.players.indexOf(individual(q))),
   chain:r.chain?.map(link=>({...link,by:link.by&&displaySeat(r,link.by),to:displaySeat(r,link.to)}))
  }:{}
- return {...table,...order,...(finalTwins(r)&&{revivalsOver:true}),...(r.phase==='end'&&{awards:awards(r)}),revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
+ return {...table,...order,turnEnding:turnEnding(r)||undefined,...(finalTwins(r)&&{revivalsOver:true}),...(r.phase==='end'&&{awards:awards(r)}),revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
    const q=actorFor(r,entityFor(r,person)),{hand,cause}=q
    return {id:person.id,name:person.name,dog:person.dog,bot:person.bot,away:person.away,dead:q.dead,wins:person.wins,draws:person.draws,
    ...(r.phase!=='play'&&person.session&&{session:{rounds:person.session.rounds,played:person.session.played,saves:person.session.saves}}),

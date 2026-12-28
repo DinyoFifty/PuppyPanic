@@ -760,6 +760,28 @@ test('Turn context follows direction, skips eliminated seats and includes curren
   }
  }
 })
+test('Placement shows only Next once paid, with Now retained for remaining turns and unpaid effects',()=>{
+ const players=[{...human,dead:false},...bots]
+ const prompt={kind:'insert',title:'Hide it',desc:'Choose',options:[],cards:['boom']}
+ const strip=props=>board({players,prompt,active:'me',direction:-1,...props}).split('class="turnStrip"')[1].split('</div>')[0]
+ const paid=strip({turnEnding:true,attacked:true})
+ assert.match(paid,/Next <strong>Bean/)
+ assert.doesNotMatch(paid,/Now|Attack chain/)
+ assert.match(strip({turnEnding:true,attacked:true,debt:2}),/Now <strong>You.*Next <strong>Bean.*1 turn left/)
+ assert.match(strip({}),/Now <strong>You.*Next <strong>Bean/)
+})
+test('Decision controls expose positions for keyboard and screen reader users only when editable',()=>{
+ const prompt={kind:'order',title:'Order',desc:'Choose',options:[],cards:['skip','attack','skip']}
+ const html=board({prompt})
+ assert.match(html,/aria-label="Move Skip down, position 1 of 3"/)
+ assert.match(html,/aria-label="Move Skip up, position 3 of 3"/)
+ assert.match(html,/role="status" aria-atomic="true" class="handAssist"/)
+ assert.doesNotMatch(board({prompt:{...prompt,readOnly:true}}),/aria-label="Move Skip/)
+ const placement=board({prompt:{...prompt,kind:'insert',cards:['boom']}})
+ assert.match(placement,/aria-valuetext="1 of 21, next draw"/)
+ assert.match(placement,/aria-pressed="true"[^>]*>Top/)
+ assert.match(placement,/aria-pressed="false"[^>]*>Bottom/)
+})
 test('The turn strip follows team positions after the active teammate changes',()=>{
  const players=[{...human,dead:false},...bots,{...human,dead:false,id:'c',name:'Rex'}]
  const prompt={kind:'peek',title:'Look',desc:'Test',options:[],cards:['attack','skip','now']}

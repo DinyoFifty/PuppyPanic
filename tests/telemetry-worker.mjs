@@ -70,8 +70,14 @@ async function compile(active){
  }
 }
 const headers={Origin:origin,'Content-Type':'application/json'}
+const fakeContact={email:'pup-'+crypto.randomUUID()+'@example.invalid',phone:'+1-202-555-0142',resumeToken:crypto.randomUUID()}
+function checkPrivacy(payload){
+ const text=JSON.stringify(payload)
+ for(const value of Object.values(fakeContact))assert(!text.includes(value),'Synthetic personal data left the reporter')
+}
 const simulate=target=>target.dispatchEvent(Object.assign(new Event('error'),{
- error:new TypeError('discard-this'),filename:'?room=PRIVATE',contactAutoFill:'discard-this'
+ error:new TypeError('discard-this '+fakeContact.email),filename:'?room=PRIVATE',contactAutoFill:'discard-this',
+ ...fakeContact
 }))
 test('Pages synthetic error to Worker to mock GitHub, including a storage restart',async()=>{
  const posts=[],dir=mkdtempSync(join(tmpdir(),'ep-telemetry-'))
@@ -96,6 +102,7 @@ test('Pages synthetic error to Worker to mock GitHub, including a storage restar
   for(let i=0;i<3;i++){
    const calls=[]
    const stop=on.install((dest,init)=>{
+    checkPrivacy({dest,init})
     body=init.body
     const response=mf.dispatchFetch(dest,{method:init.method,body,headers:{...init.headers,Origin:origin}})
     calls.push({dest,response})
@@ -117,6 +124,7 @@ test('Pages synthetic error to Worker to mock GitHub, including a storage restar
   for(let i=0;i<50&&(await sample()).issue!=='filed';i++)await new Promise(resolve=>setTimeout(resolve,10))
   assert.equal((await sample()).issue,'filed')
   assert.equal(posts.length,1)
+  checkPrivacy(posts)
   assert.equal(posts[0].method,'POST')
   assert(posts[0].token)
   assert.match(posts[0].body.body,/^```text\nChatGPT,/)

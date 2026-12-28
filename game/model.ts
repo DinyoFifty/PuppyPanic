@@ -16,6 +16,10 @@ export const roomHours={lobby:2,play:24,end:48} as const
 export const idleCapMs=48*hourMs
 export const presenceGraceMs=8000
 export const hostGraceMs=30000
+export const reconnectGraceMs=30000
+export const soloGraceMs=120000
+export const soloHost=(r:{host:string;players:{id:string;bot:boolean}[]})=>
+ r.players.some(p=>p.id===r.host&&!p.bot)&&r.players.every(p=>p.bot||p.id===r.host)
 export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().toUpperCase():''
 export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
@@ -379,7 +383,9 @@ export const awardKeys=['attacks','nopes','steals','saves','future','skips','tar
 export type AwardKind=typeof awardKeys[number]
 export type Award={kind:AwardKind;ids:string[];score:number}
 export type Outcome='applied'|'advanced'|'conflict'|'duplicate'|'stale'|'ignored'
-export type View=Table&{revivalsOver?:boolean;outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type SeatRequest={id:string;target:string;approved?:boolean}
+export type View=Table&{turnEnding?:boolean;revivalsOver?:boolean;outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;closesAt?:number;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+  seatRequests?:SeatRequest[];myRequest?:SeatRequest;hostKey?:string
   revealed?:{at:number;k:Key}[];watchedBooms?:number[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   pausedWatch?:Prompt;risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
@@ -409,7 +415,7 @@ export function parsePreset(value:unknown){
     ![p.revive,p.quick,p.combos,p.full,p.meter,p.curse,p.untimed].every(x=>typeof x==='boolean'))return
  return presetFor(p)
 }
-export type Command={windowId?:number;ordered?:boolean;preset?:SetupPreset;teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
+export type Command={hostKey?:string;requestId?:string;windowId?:number;ordered?:boolean;preset?:SetupPreset;teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
 export function stackOrder(hand:Item[],slots:number[],top?:Key|null,allowGod=false){

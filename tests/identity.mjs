@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadProfile,openProfile,rememberProfile,clearGuestData,ProfileSession,save,nicknameDraft} from '../app/identity.ts'
+import {loadProfile,openProfile,rememberProfile,clearGuestData,ProfileSession,save,nicknameDraft,safariRecoveryHint,sharedProfileKey} from '../app/identity.ts'
 import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
 import {SavedRooms} from '../app/saved-rooms.ts'
 import {readStats} from '../app/guest-stats.ts'
@@ -43,6 +43,38 @@ test('A nickname bookmark prefills a new tab without adopting a seat or overwrit
  assert.equal(nicknameDraft('','#room=ABCDEFG'),'')
  assert.equal(nicknameDraft('','#nickname=12345678901234567'),'1234567890123456')
  assert.equal(roomLink('',hash),'')
+})
+
+test('Safari shows the key until a separate tab sees the same saved profile',()=>{
+ const safari='AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'
+ const entries=browser()
+ assert(!safariRecoveryHint('Chrome/143.0.0.0 Safari/537.36'))
+ assert(safariRecoveryHint(safari))
+ const {profile}=loadProfile()
+ assert(safariRecoveryHint(safari),'reloading one tab is not evidence of shared storage')
+ const key='ep.'+sharedProfileKey(profile.playerId)
+ assert(!entries.has(key))
+ sessionStorage.removeItem('ep.profileBackup')
+ assert(!safariRecoveryHint(safari))
+ assert.equal(entries.get(key),'1')
+ rememberProfile(profile)
+ assert(!safariRecoveryHint(safari))
+ assert(clearGuestData(profile.playerId))
+ assert(!entries.has(key))
+ browser()
+ assert(safariRecoveryHint(safari),'an isolated new tab has no evidence')
+})
+
+test('An incomplete profile or denied session storage cannot confirm a second Safari tab',()=>{
+ const safari='Version/26.0 Safari/605.1.15'
+ const entries=browser(),profile=sample()
+ entries.set('ep.guest',profile.playerId)
+ assert(safariRecoveryHint(safari))
+ rememberProfile(profile)
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,get(){throw new DOMException('Blocked','SecurityError')}})
+ assert(safariRecoveryHint(safari))
+ assert(!entries.has('ep.'+sharedProfileKey(profile.playerId)))
+ browser()
 })
 
 test('Legacy guests keep the same ID, name and pup on restart and loss of either store',()=>{
@@ -352,9 +384,32 @@ test('Private webviews that throw on every storage or cookie access can still us
  await session.flush()
  assert.deepEqual(session.latest(),{...local.profile,nickname:'Pip',avatarId:1})
  const rooms=new SavedRooms(local.profile.playerId)
+ const token=crypto.randomUUID()
+ rooms.bind({code:'ABCDEFG',phase:'play',leaseEpoch:1,resumeToken:token})
+ assert.equal(rooms.persisted('ABCDEFG'),false)
+ assert.deepEqual(rooms.credentials('ABCDEFG'),{resumeToken:token,resumeEpoch:1})
+ assert.equal((await openProfile()).profile.playerId,local.profile.playerId)
  rooms.drop(' abcdefg ',true)
  assert(rooms.dismissed('ABCDEFG'))
+ assert.equal(rooms.credentials('ABCDEFG'),undefined)
  browser()
+})
+test('Quota errors keep the newer seat in memory without claiming it survived a reload',()=>{
+ browser()
+ const profile=sample()
+ rememberProfile(profile)
+ const rooms=new SavedRooms(profile.playerId)
+ const seat={code:'ABCDEFG',phase:'play',leaseEpoch:1,resumeToken:crypto.randomUUID()}
+ rooms.bind(seat)
+ assert(rooms.persisted(seat.code))
+ const quota=()=>{throw new DOMException('Full','QuotaExceededError')}
+ localStorage.setItem=sessionStorage.setItem=quota
+ const next=crypto.randomUUID()
+ rooms.bind({...seat,leaseEpoch:2,resumeToken:next})
+ assert(!rooms.persisted(seat.code))
+ assert.deepEqual(rooms.credentials(seat.code),{resumeToken:next,resumeEpoch:2})
+ rooms.drop(seat.code)
+ assert.equal(rooms.credentials(seat.code),undefined)
 })
 test('Corrupted local room entries are isolated and alternate code spellings share one dismissal',()=>{
  const entries=browser(),profile=sample(),key='ep.rooms.'+profile.playerId

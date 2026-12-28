@@ -1,4 +1,5 @@
 import type {View} from '../game/model.ts'
+import {readValue,writeValue} from './storage.ts'
 
 // One tab, one public checkpoint. Don't cache a View, private log, hand,
 // guest identity or room credentials when Safari backgrounds the page.
@@ -10,14 +11,14 @@ function counts(r:View){
 }
 export function leavingTable(r:View|null){
  if(!r||r.spectator||r.phase!=='play'||r.pausedAt!=null)return
- try{sessionStorage.setItem(key,JSON.stringify(counts(r)))}catch{/* Storage is optional. */}
+ writeValue('sessionStorage',key,JSON.stringify(counts(r)))
 }
 export function recap(r:View){
  if(r.spectator||!r.match)return
  try{
-  const raw=sessionStorage.getItem(key)
+  const raw=readValue('sessionStorage',key)
   if(!raw)return
-  sessionStorage.removeItem(key)
+  writeValue('sessionStorage',key,null)
   const before=JSON.parse(raw),after=counts(r)
   if(before?.match!==after.match||!Array.isArray(before.out))return
   const lines:string[]=[]

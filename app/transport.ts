@@ -61,7 +61,7 @@ export function onRoomWake(wake:()=>void){
    if(!document.hidden&&navigator.onLine)wake()
   },30)
  }
- const events=['online','pageshow','ep-retry']
+ const events=['online','pageshow','focus','ep-retry']
  for(const event of events)window.addEventListener(event,schedule)
  document.addEventListener('visibilitychange',schedule)
  document.addEventListener('resume',schedule)
@@ -81,12 +81,33 @@ export class RoomSocket{
  private failed=0
  private next=0
  private heartbeat?:ReturnType<typeof setInterval>
+ private probe?:{finish:(ok:boolean)=>void}
  private pending?:{resolve:(v:Reply)=>void;reject:()=>void}
  private lastPong=0
  private full=true
  needsSnapshot(){return this.full&&this.socket?.readyState===1}
  retry(){this.failed=0;this.next=0}
  rebind(){this.stop();this.retry();this.connect()}
+ // An iOS socket may still report OPEN after losing its connection.
+ // Only a pong from the current socket satisfies this bounded probe.
+ async wake(timeout=1200){
+  const ws=this.socket
+  this.retry()
+  this.full=true
+  if(!ws||ws.readyState!==1){this.rebind();return}
+  this.probe?.finish(false)
+  const alive=await new Promise<boolean>(resolve=>{
+   const timer=setTimeout(()=>finish(false),timeout)
+   const finish=(ok:boolean)=>{
+    clearTimeout(timer)
+    if(this.probe?.finish===finish)this.probe=undefined
+    resolve(ok)
+   }
+   this.probe={finish}
+   try{ws.send('ping')}catch{finish(false)}
+  })
+  if(!alive&&!this.probe&&this.socket===ws)this.rebind()
+ }
  private connect(){
   if(this.socket||this.failed>=retryLimit||Date.now()<this.next||typeof WebSocket==='undefined')return
   try{
@@ -97,7 +118,7 @@ export class RoomSocket{
    ws.onmessage=event=>{
     if(this.socket!==ws)return
     this.lastPong=Date.now()
-    if(event.data==='pong')return
+    if(event.data==='pong'){this.probe?.finish(true);return}
     try{
      const response=JSON.parse(event.data)
      // A team notification may arrive in the middle of a pending read.
@@ -148,6 +169,7 @@ export class RoomSocket{
  stop(failed=false){
   const ws=this.socket
   this.socket=undefined
+  this.probe?.finish(false)
   clearInterval(this.heartbeat)
   this.pending?.reject()
   this.pending=undefined
@@ -231,6 +253,11 @@ function validTeamViews(v:View){
 export function validView(v:View){
  if(!supportedSchema(v)||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
     v.resumeToken!=null&&!validPlayerId(v.resumeToken)||
+    v.hostKey!=null&&(v.spectator||v.me!==v.host||!validPlayerId(v.hostKey))||
+    v.closesAt!=null&&(!v.spectator||!Number.isSafeInteger(v.closesAt))||
+    v.seatRequests!=null&&(v.spectator||v.me!==v.host||!Array.isArray(v.seatRequests)||
+      v.seatRequests.some(q=>!validPlayerId(q?.id)||typeof q.target!=='string'))||
+    v.myRequest!=null&&(!v.spectator||!validPlayerId(v.myRequest.id)||typeof v.myRequest.target!=='string')||
     v.spectator&&(v.me!==''||v.resumeToken!=null||v.leaseEpoch!=null||v.hand?.length!==0||v.prompt!=null||v.layout!=null||v.choices?.length||v.queuedShuffle||v.steals?.length)||
     ![v.match,v.me,v.host,v.first,v.active,v.focus,v.winner,v.waiting,v.risk].every(s=>typeof s==='string')||
     v.spectator!=null&&typeof v.spectator!=='boolean'||

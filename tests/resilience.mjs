@@ -393,25 +393,30 @@ test('Saved setup keeps the safe header and field aligned through Safari pan and
  stop()
 })
 
-test('Search sheet fits a panned viewport once and clears stale geometry on tab return',()=>{
+test('Search and recovery sheets fit a panned viewport and clear keyboard controls on blur or tab return',()=>{
  env()
  let frame
  const visualViewport=Object.assign(new EventTarget(),{height:345,offsetTop:90,scale:1})
  Object.assign(window,{visualViewport,innerHeight:720,requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}})
- const sheet={style:{}},box=Object.assign(new EventTarget(),{closest:()=>true,scrollTop:20,getBoundingClientRect:()=>({top:90,bottom:435})})
+ const attrs=new Set()
+ const sheet={style:{},toggleAttribute:(key,on)=>on?attrs.add(key):attrs.delete(key)}
+ const box=Object.assign(new EventTarget(),{closest:()=>true,scrollTop:20,getBoundingClientRect:()=>({top:90,bottom:435})})
  const field=Object.assign(new EventTarget(),{closest:s=>s==='dialog'?sheet:box,getBoundingClientRect:()=>({top:150,bottom:200})})
  const dispose=bindEditor(field)
  document.activeElement=field
  field.dispatchEvent(new Event('focus'));frame()
  assert.deepEqual(sheet.style,{height:'345px',top:'90px'})
+ assert(attrs.has('data-fitted'),'show the paste shortcut above the keyboard')
  box.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerId:3,button:0,isPrimary:true}))
  document.activeElement=null
  field.dispatchEvent(new Event('blur'));frame()
  assert.equal(sheet.style.height,'345px','keep search results in place under a held finger')
  window.dispatchEvent(Object.assign(new Event('pointerup'),{pointerId:3}));frame()
  assert.equal(sheet.style.height,'')
+ assert(!attrs.has('data-fitted'),'restore the inline button after blur')
  document.activeElement=field
  field.dispatchEvent(new Event('focus'));frame()
+ assert(attrs.has('data-fitted'))
  document.hidden=true
  visualViewport.height=0
  visualViewport.dispatchEvent(new Event('resize'));frame()
@@ -420,6 +425,7 @@ test('Search sheet fits a panned viewport once and clears stale geometry on tab 
  window.innerHeight=visualViewport.height=360
  document.dispatchEvent(new Event('visibilitychange'));frame()
  assert.deepEqual(sheet.style,{height:'',top:''})
+ assert(!attrs.has('data-fitted'))
  assert.equal(box.scrollTop,20)
  dispose()
 })
@@ -1268,24 +1274,58 @@ test('A visible network swap, pageshow or foreground event rebinds even without 
  t.mock.timers.enable({apis:['setTimeout']})
  let count=0
  const off=onRoomWake(()=>count++)
- for(const event of ['online','pageshow','visibilitychange','resume']){
-  const target=['online','pageshow'].includes(event)?window:document
+ for(const event of ['online','pageshow','focus','visibilitychange','resume']){
+  const target=['online','pageshow','focus'].includes(event)?window:document
   target.dispatchEvent(new Event(event))
   t.mock.timers.tick(50)
  }
- assert.equal(count,4)
+ assert.equal(count,5)
  window.dispatchEvent(new Event('pageshow'))
  window.dispatchEvent(new Event('online'))
  document.dispatchEvent(new Event('visibilitychange'))
  t.mock.timers.tick(50)
- assert.equal(count,5)
+ assert.equal(count,6)
  document.hidden=true
  document.dispatchEvent(new Event('visibilitychange'))
  t.mock.timers.tick(50)
  document.hidden=false
  window.dispatchEvent(new Event('online'));off()
  t.mock.timers.tick(50)
- assert.equal(count,5)
+ assert.equal(count,6)
+})
+test('Wake probes even an OPEN socket and forces a full snapshot after a silent drop',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const sockets=[],original=globalThis.WebSocket
+ globalThis.location={protocol:'https:',host:'test.local'}
+ globalThis.WebSocket=class{
+  readyState=1
+  constructor(){sockets.push(this)}
+  send(value){this.sent=value}
+  close(){this.closed=true}
+ }
+ const channel=new RoomSocket('ABCDEFG')
+ t.after(()=>{channel.stop();globalThis.WebSocket=original})
+ channel.rebind()
+ const first=sockets[0]
+ const responsive=channel.wake()
+ assert.equal(first.sent,'ping')
+ first.onmessage({data:'pong'})
+ await responsive
+ assert.equal(sockets.length,1)
+ const silent=channel.wake()
+ t.mock.timers.tick(1201)
+ await silent
+ assert(first.closed)
+ assert.equal(sockets.length,2)
+ assert(channel.needsSnapshot())
+ sockets[1].readyState=3
+ await channel.wake()
+ assert.equal(sockets.length,3)
+ assert(channel.needsSnapshot())
+ const abandoned=channel.wake()
+ channel.stop()
+ await abandoned
+ assert.equal(sockets.length,3)
 })
 test('Stopping a socket settles the pending read, detaches listeners and closes it exactly once',async()=>{
  globalThis.location={protocol:'https:',host:'test.local'}

@@ -1,12 +1,13 @@
 'use client'
 import {bindEditor} from './home-keyboard'
+import {readValue,writeValue} from './storage'
 import {depthThumb,sliderEvents} from './input'
 import {memo,useContext,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {teamOf,won,zombieFaces,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
+import {soloHost,teamOf,won,zombieFaces,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
-import {useCounter,Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
+import {useCounter,Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,RecoverHost,css,type Act} from './ui'
 import {LockKeyhole} from 'lucide-react'
 import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
@@ -148,11 +149,37 @@ function SharedPowers({r,p}:{r:View;p:Player}){
   {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,zombieFaces(r))}</small>)}
  </>
 }
-export function TeamRoster({r}:{r:View}){
- return turnPlayers(r).map(p=>{
+function SeatAction({r,p,send,busy}:{r:View;p:Player;send?:Act;busy?:boolean}){
+ if(!send||!r.spectator||r.phase!=='play'||r.myRequest||r.sleeping&&soloHost(r)||(!p.bot&&p.connected!==false))return null
+ return <button className="pill kickSeat" disabled={busy} aria-label={'Reclaim seat for '+p.name}
+  onClick={()=>send({action:'requestSeat',match:r.match,target:p.id})}>Reclaim seat</button>
+}
+export function TeamRoster({r,send,busy}:{r:View;send?:Act;busy?:boolean}){
+ const [target,choose]=useState('')
+ const host=send&&!r.spectator&&r.me===r.host&&r.phase==='play'
+ const removable=(p:Player)=>host&&p.id!==r.me&&!p.bot&&!p.away
+ const selected=r.players.find(p=>p.id===target&&removable(p))
+ const remove=(p:Player)=>r.spectator?<SeatAction r={r} p={p} send={send} busy={busy}/>:removable(p)&&<button className="pill kickSeat" disabled={busy}
+  aria-label={'Remove '+p.name} onClick={()=>choose(p.id)}>Remove</button>
+ if(selected&&send)return <div className="seatReview">
+  <h3>Remove {selected.name}?</h3>
+  <p>A bot takes over their hand and turn. They can watch and request a seat again.</p>
+  <button className="big plain" disabled={busy} onClick={()=>choose('')}>Cancel</button>
+  <button className="big gold" disabled={busy} onClick={()=>send({action:'kick',match:r.match,target})}>Confirm removal</button>
+ </div>
+ return <>
+ {host&&r.seatRequests?.map(({id,target})=><div className="seatReview" key={id}>
+  <h3>Seat request for {playerName(r,target)}</h3>
+  <p>Ask the player for their code. Only approve if it matches <strong>{id.slice(0,6).toUpperCase()}</strong>. They will see this hand and take control.</p>
+  <div className="row">
+   <button className="pill" disabled={busy} onClick={()=>send({action:'denySeat',requestId:id,target,match:r.match})}>Deny</button>
+   <button className="pill mint" disabled={busy} onClick={()=>send({action:'approveSeat',requestId:id,target,match:r.match})}>Approve</button>
+  </div>
+ </div>)}
+ {turnPlayers(r).map(p=>{
   const t=teamOf(r,p.id)
   if(!t&&!r.teams?.length)return <div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins</small>
-   <SharedPowers p={p} r={r}/></div></div>
+   {p.bot?' · Bot':p.connected===false?' · Away':''}<SharedPowers p={p} r={r}/></div>{remove(p)}</div>
   return <section key={t?.id??p.id} className="teamRoster" style={t?teamColor(r,t):undefined}>
    <div><strong>{t?teamName(r,t)+' · Shared hand':'Solo'}</strong> · {countCards(p)}{p.dead?' · '+outFor(r,p.id):p.id===r.active?' · '+r.debt+' turn'+(r.debt===1?'':'s')+' left':''}</div>
    <SharedPowers p={p} r={r}/>
@@ -162,9 +189,11 @@ export function TeamRoster({r}:{r:View}){
      <small>{q.wins} wins{q.bot||q.away?' · Bot':q.connected===false?' · Away':''}</small>
     </div>
     {t&&r.phase==='play'&&<b>{q.id===t.activeMember?'Controls':q.id===nextMember(r,t)?'Next':''}</b>}
+    {remove(q)}
    </div>)}
   </section>
- })
+ })}
+ </>
 }
 function TurnStrip({r}:{r:View}){
  const players=turnPlayers(r)
@@ -177,11 +206,12 @@ function TurnStrip({r}:{r:View}){
   const t=teamOf(r,p.id)
   return t?teamName(r,t)+' · '+playerName(r,p.id):playerName(r,p.id)
  }
- const repeat=r.debt>1&&!active.dead
+ const due=active.dead?0:Math.max(0,r.debt-Number(!!r.turnEnding))
+ if(!due&&!next)return null
  return <div className="turnStrip">
-  <span>Now <strong>{name(active)}</strong></span>
+  {due>0&&<span>Now <strong>{name(active)}</strong></span>}
   {next&&<span>Next <strong>{name(next)}</strong></span>}
-  {(r.attacked||repeat)&&<small>Attack chain · {r.debt} turn{r.debt===1?'':'s'} left, including this one</small>}
+  {due>0&&(r.attacked||due>1)&&<small>Attack chain · {due} turn{due===1?'':'s'} left{!r.turnEnding&&', including this one'}</small>}
  </div>
 }
 function PlayerLabel({r,id,who,dog,tower}:{r:View;id:string;who:string;dog:number;tower?:boolean}){
@@ -287,12 +317,38 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
   if(count&&(count===(o.quantity??1)||picked.length===m.select))setPicked(picked.filter(x=>x!==o.v))
   else if(picked.length<m.select)setPicked([...picked,o.v])
  }
- function move(i:number,d:number){const x=order.slice();[x[i],x[i+d]]=[x[i+d],x[i]];setOrder(x)}
+ const [feedback,announce]=useState({serial:0,text:''})
+ const say=(text:string)=>announce(last=>({serial:last.serial+1,text}))
+ const focusMove=useRef<{at:number;direction:number}|null>(null)
+ const hidden=r.players.find(p=>p.id===r.me)?.cursed
+ const cardName=(o:number)=>hidden?'Card':label(m.cards![o],zombieFaces(r))
+ function move(i:number,d:number,keyboard:boolean){
+  const x=order.slice(),at=i+d
+  ;[x[i],x[at]]=[x[at],x[i]]
+  if(keyboard)focusMove.current={at,direction:d}
+  setOrder(x)
+  say(cardName(x[at])+' moved to position '+(at+1)+' of '+x.length+(at===0?', next draw':''))
+ }
+ const depthText=(at:number)=>(at+1)+' of '+(r.pile+1)+(at===0?', next draw':at===r.pile?', bottom':'')
+ function place(at:number,random=false){
+  setPos(at)
+  say((random?'Random position ':'Position ')+depthText(at))
+ }
  // Use original indices as identities, including when two cards look alike.
  // Measure only on a changed order, never on timer ticks or scroll events.
  const list=useRef<HTMLDivElement>(null)
  const positions=useRef(new Map<Element,number>())
  const sequence=sort?order.join():''
+ useLayoutEffect(()=>{
+  const target=focusMove.current
+  focusMove.current=null
+  if(!target)return
+  const buttons=list.current?.children[target.at]?.querySelectorAll<HTMLButtonElement>('.move button')
+  if(!buttons?.length)return
+  const same=buttons[target.direction<0?0:1]
+  const button=same.disabled?buttons[target.direction<0?1:0]:same
+  button.focus()
+ },[sequence])
  useLayoutEffect(()=>{
   const root=list.current
   const before=positions.current
@@ -316,6 +372,7 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
  return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} dock={nope} close={()=>minimize(true)} wide={targets||m.options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
+  {(sort||insert)&&!m.readOnly&&<span role="status" aria-atomic="true" className="handAssist"><span key={feedback.serial}>{feedback.text}</span></span>}
   {m.readOnly?<Watching r={r} m={m}/>:
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
   <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{paused?<span className="clock" role="status">Paused</span>:!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
@@ -324,16 +381,19 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
   {(sort||m.kind==='peek')&&<div ref={list} className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
    const k=m.cards![o]
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,zombieFaces(r))}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
-   {sort&&!m.readOnly&&<div className="move"><button data-repeat="" aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button data-repeat="" aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
+   {sort&&!m.readOnly&&<div className="move">
+    <button data-repeat="" aria-label={'Move '+cardName(o)+' up, position '+(i+1)+' of '+order.length} disabled={!i||busy} onClick={e=>move(i,-1,e.detail===0)}><ArrowUp/></button>
+    <button data-repeat="" aria-label={'Move '+cardName(o)+' down, position '+(i+1)+' of '+order.length} disabled={i===order.length-1||busy} onClick={e=>move(i,1,e.detail===0)}><ArrowDown/></button>
+   </div>}</div>
   })}</div>}
   {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
     <input id="depth" type="range" style={css({'--thumb':depthThumb+'px','--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
      {...sliderEvents(setPos,depthThumb)}
-     aria-label="Deck position" aria-valuetext={(pos+1)+' of '+(r.pile+1)+(pos===0?', next draw':pos===r.pile?', bottom':'')}/>
-    {!m.readOnly&&<div className="row"><button className="pill" data-current={pos===0||undefined} disabled={busy} onClick={()=>setPos(0)}>Top</button>
-    <button data-repeat="" className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
-    <button className="pill" data-current={pos===r.pile||undefined} disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>}
+     aria-label="Deck position" aria-valuetext={depthText(pos)}/>
+    {!m.readOnly&&<div className="row"><button className="pill" aria-pressed={pos===0} data-current={pos===0||undefined} disabled={busy} onClick={()=>place(0)}>Top</button>
+    <button data-repeat="" className="pill" disabled={busy} onClick={()=>place(Math.floor(Math.random()*(r.pile+1)),true)}><Dices/> Random</button>
+    <button className="pill" aria-pressed={pos===r.pile} data-current={pos===r.pile||undefined} disabled={busy} onClick={()=>place(r.pile)}>Bottom</button></div>}
    </div>}
   {(sort||insert)&&!m.readOnly&&<div className="decisionFooter"><ActionButton action="choose" pendingLabel={sort?"Confirming…":"Placing…"} className="big gold" disabled={busy||syncing} onClick={()=>choose(insert?String(pos):'ok')}><Check/>{sort?'Confirm order':'Place card'}</ActionButton></div>}
   {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" ref={bindEditor} aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
@@ -657,12 +717,12 @@ function useActivityView(r:View){
 const Activity=memo(function Activity({r,show,away}:{r:View;away?:string;show:(s:string)=>void}){
  // Remember dismissal only. The actual card details stay in the private room view.
  const key='ep.steal.'+r.match+'.'+r.me
- const [seen,setSeen]=useState(()=>{try{const n=Number(sessionStorage.getItem(key));return Number.isSafeInteger(n)&&n>0?n:0}catch{return 0}})
+ const [seen,setSeen]=useState(()=>{const n=Number(readValue('sessionStorage',key));return Number.isSafeInteger(n)&&n>0?n:0})
  const latest=r.steals[0],fresh=latest&&latest.seq>seen
  const more=fresh?r.steals.filter(s=>s.seq>seen).length-1:0
  function dismiss(){
    setSeen(latest.seq)
-   try{sessionStorage.setItem(key,String(latest.seq))}catch{}
+   writeValue('sessionStorage',key,String(latest.seq))
  }
  function history(){
    if(fresh)dismiss()
@@ -1151,6 +1211,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  return <><section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   {cardMotion&&<Flights r={r} paused={pauseFlights}/>}
   <PlayerStrip r={r} show={show} instant={instant}/>
+  {!!r.seatRequests?.length&&<button className="pill gold seatNotice" onClick={()=>show('players')}>Review seat requests ({r.seatRequests.length})</button>}
   <div className="turnSlot">
    {r.pending?<Reactions r={r} docked={docked}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span><Direction ref={arrow} size={16} aria-label={r.direction===1?'Clockwise':'Counterclockwise'}/> {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
@@ -1228,13 +1289,33 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  </>
 })
 
-export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
+function ReclaimSeat({r,send,busy}:Props){
+ const attempted=useRef('')
+ const mine=r.myRequest
+ const claim=()=>send({action:'rejoin',code:r.code,match:r.match,requestId:mine?.id})
+ useEffect(()=>{
+  if(!mine?.approved||busy||attempted.current===mine.id||document.hidden||!navigator.onLine)return
+  attempted.current=mine.id
+  void send({action:'rejoin',code:r.code,match:r.match,requestId:mine.id})
+ },[mine,busy,r.code,r.match,send])
+ if(!mine)return null
+ return mine.approved?<button className="big mint" disabled={busy} onClick={claim}>Take seat</button>:<>
+  <p role="status">Waiting for the host. Tell them your code is <strong>{mine.id.slice(0,6).toUpperCase()}</strong> for {playerName(r,mine.target)}’s seat. Requests expire after one minute.</p>
+  <button className="pill" disabled={busy} onClick={()=>send({action:'cancelSeat',match:r.match,requestId:mine.id})}>Cancel request</button>
+ </>
+}
+export function Spectator({r,home,send,busy}:Props&{home:()=>void}){
  const active=r.players.find(p=>p.id===r.active)
  const winner=r.players.find(p=>p.id===r.winner)
  const team=teamOf(r,r.winner)
  return <section className="paper roster spectating">
   <div className="tag">Watching · {r.code}</div>
-  <h2>{winner?(team?teamName(r,team):winner.name)+' won':r.phase==='end'?'Round tied':r.sleeping||r.pausedAt!=null?'Game paused':r.waiting||active?.name+'’s turn'}</h2>
+  <h2>{winner?(team?teamName(r,team):winner.name)+' won':r.phase==='end'?'Round tied':r.pausedAt!=null?'Paused by host':r.sleeping?'Waiting for players':r.waiting||active?.name+'’s turn'}</h2>
+  {r.closesAt&&<div role="status">Room closes unless a player reconnects. <Clock r={r} until={r.closesAt}/></div>}
+  {r.phase==='play'&&(r.sleeping&&soloHost(r)?<>
+   <p>Only the host can return to this solo game. Reopen the original tab or use your private recovery code.</p>
+   <RecoverHost send={send} busy={busy} room={r.code}/>
+  </>:<ReclaimSeat r={r} send={send} busy={busy}/>)}
   {r.pending&&<p>{r.pending.targets&&declaredPlay(r)+' · '}{r.pending.name} · {r.pending.n} Nopes</p>}
   {r.phase==='play'&&!r.sleeping&&r.pausedAt==null&&!winner&&(r.reactionUntil!=null||!r.untimed)&&<Clock r={r} until={r.reactionUntil??r.time+turnMs}/>}
   <div className="row watchPiles">
@@ -1243,8 +1324,8 @@ export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
   </div>
   <RevealedCards r={r}/>
   <Chain r={r}/>
-  {r.teams?.length?<TeamRoster r={r}/>:r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><strong>{p.name}{!!p.hipBat&&<span className="powers"><CardArt k="hipBat"/>Hip Bat · {p.hipBat}</span>}{p.god&&<span className="godHeld"><Back kind="god"/>God Dog</span>}</strong>
-   {p.id===r.host&&<Crown size={18}/>}<small>{p.dead?'Out':p.count+' cards'}{p.bot?' · Bot':p.connected===false?' · Away':''}</small></div>)}
+  {r.teams?.length?<TeamRoster r={r} send={send} busy={busy}/>:r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.host&&<Crown size={18}/>}{!!p.hipBat&&<span className="powers"><CardArt k="hipBat"/>Hip Bat · {p.hipBat}</span>}{p.god&&<span className="godHeld"><Back kind="god"/>God Dog</span>}</strong>
+   <small>{p.dead?'Out':p.count+' cards'}{p.bot?' · Bot':p.connected===false?' · Away':''}</small></div><SeatAction r={r} p={p} send={send} busy={busy}/></div>)}
   <button className="big plain" onClick={home}>Stop watching</button>
  </section>
 }

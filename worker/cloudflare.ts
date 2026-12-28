@@ -1,11 +1,11 @@
 import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
-import {normalizeCode,validRoomCode,type View,type SavedRoom} from '../game/model.ts'
+import {normalizeCode,reconnectGraceMs,soloGraceMs,validRoomCode,type View,type SavedRoom} from '../game/model.ts'
 import {savedRoom} from '../game/profile.ts'
 import {commandBytes,readCommand} from '../game/protocol.ts'
 import {permitted,slowDown} from '../game/limits.ts'
-import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
+import {expiresAt,directorySeats,snapshot,type Row} from '../game/lifecycle.ts'
 import {dispatch,failure,identity,layoutSlots,readPreferences,type Input,type RoomSync} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {eraseAccount,eraseSeat,retired} from './erasure.ts'
@@ -141,6 +141,11 @@ export class GameRoom extends DurableObject<Env>{
  private tail:Promise<void>=Promise.resolve()
  private lastPublished=''
  private lastSync=0
+ private needsSync(row:Row){
+  // Refresh the directory before a short reconnect deadline can age out.
+  const live=(row.expires_at??Infinity)-row.touched<=soloGraceMs
+  return row.touched-this.lastSync>=(live?reconnectGraceMs/2:60000)
+ }
  // Each hibernating reader must still own its original authenticated lease.
  // No push is required for correctness. A missed frame falls back to a poll.
  private readonly teamSync:RoomSync={publish:(sync,readers)=>{
@@ -196,8 +201,12 @@ export class GameRoom extends DurableObject<Env>{
   const scores=sql.exec<Score>('SELECT guest,match,win,score,draws,blasts,tricks,review,finished FROM results').toArray()
   const seats=directorySeats(row)
   const key=JSON.stringify(seats)
-  if(row&&key===this.lastPublished&&!scores.length&&row.touched-this.lastSync<60000)return
-  await directory(this.env).publish({code,seats,scores,touched:row?.touched??0,expires:row?.expires_at??0})
+  if(row&&key===this.lastPublished&&!scores.length&&!this.needsSync(row))return
+  // A silent disconnect can happen just before the next index refresh. Keep
+  // the listing through that gap. The room's own deadline and purge remain
+  // authoritative, and an explicit disconnect publishes the exact deadline.
+  const overlap=seats.some(s=>s.summary.phase==='play'&&s.summary.pausedAt==null&&!s.summary.sleeping)?reconnectGraceMs/2:0
+  await directory(this.env).publish({code,seats,scores,touched:row?.touched??0,expires:(row?.expires_at??0)+overlap})
   if(scores.length)sql.exec('DELETE FROM results')
   this.lastPublished=key
   this.lastSync=row?.touched??0
@@ -281,19 +290,23 @@ export class GameRoom extends DurableObject<Env>{
     await this.ctx.storage.setAlarm(expiresAt('lobby',now))
    }else if(!before)return missing()
    const trace=this.events||this.metrics?new RoomTrace(c.action,socket?'socket':'http'):undefined
-   const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync,trace)
+   const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync,trace,socket)
    const after=this.row()
    if(!after){await this.purge(code);return answer}
    if(after.quarantined&&!before?.quarantined)warn(this.env,this.ctx,'worker.quarantine')
    if(before&&after.version<before.version)warn(this.env,this.ctx,'worker.version')
    if(!after.expires_at)warn(this.env,this.ctx,'worker.deadline')
-   if(answer.ok&&['rejoin','join','forget','leave'].includes(c.action)){
+   const prior=answer.ok&&before&&before.version!==after.version&&(c.action==='kick'||c.action==='approveSeat'||c.hostKey)
+    ?snapshot(before).room:undefined
+   const eviction=prior?.players.find(p=>p.id===(c.hostKey?prior.host:c.target)&&!p.bot)?.guest
+   const retired=eviction&&!snapshot(after).room?.players.some(p=>!p.bot&&p.guest===eviction)?eviction:undefined
+   if(retired||answer.ok&&['rejoin','join','forget','leave'].includes(c.action)){
     // Claims run on the serialized HTTP path. Retire only this player's
     // previous reader. Hibernation preserves the binding on the socket.
     for(const ws of this.ctx.getWebSockets()){
      const bound=(ws.deserializeAttachment() as Connection|null)?.binding
-     if(bound&&!bound.watch&&bound.guest===guest&&
-       (bound.tab!==c.tabId||c.action==='forget'||c.action==='leave'))ws.close(4001,'Seat changed')
+     if(bound&&!bound.watch&&bound.guest===(retired??guest)&&
+       (retired||c.hostKey||bound.tab!==c.tabId||c.action==='forget'||c.action==='leave'))ws.close(4001,'Seat changed')
     }
    }
    if(after.version!==before?.version||after.quarantined!==before?.quarantined){
@@ -303,7 +316,7 @@ export class GameRoom extends DurableObject<Env>{
     if(!scheduled||scheduled>deadline||before&&after.expires_at!-after.touched!==before.expires_at!-before.touched)
      await this.ctx.storage.setAlarm(deadline)
     // Private edits change neither the directory summaries nor scores.
-    if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||after.touched-this.lastSync>=60000){
+    if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||this.needsSync(after)){
      if(!await this.flush(code,after))trace?.flag('retry')
     }
    }
