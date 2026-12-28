@@ -429,7 +429,13 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // apply from polls that advance bots, presence changes and private edits.
    const commandStep=r.step
    let kicked=c.action==='kick'&&r.phase==='play'?r.players.find(p=>p.id===c.target)?.guest:undefined
-   if(c.action==='rotateHostCode'){
+   if(c.action==='transferHost'){
+    check(numbered&&r.phase==='lobby'&&member?.id===r.host,'Only the host can change hosts in the lobby.')
+    const next=r.players.find(p=>p.id===c.target)
+    check(next&&next.id!==r.host&&connected(state,next,now),'Choose another connected player.')
+    r.host=next.id
+    r.step++
+   }else if(c.action==='rotateHostCode'){
     check(numbered&&member?.id===r.host&&soloHost(r)&&peer?.hostKey&&r.phase!=='end',
      'Only the solo host can replace the recovery code.')
     peer.hostKey=id()
@@ -534,7 +540,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     trace.commit(r,guest)
     if(staleMove)trace.advance='controller'
     if(reassigned)trace.flag('controller')
-    if(transferred)trace.flag('transfer')
+    if(transferred||c.action==='transferHost')trace.flag('transfer')
     if(disconnect||leaving||waking&&startSleep==null)trace.flag('disconnect')
     if(startSleep==null&&state.sleep!=null||c.action==='pause'||waking&&startSleep==null)trace.flag('pause')
     if(waking&&!disconnect&&state.sleep==null||c.action==='resume')trace.flag('wake')

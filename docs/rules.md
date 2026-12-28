@@ -6,6 +6,8 @@ On supported devices, **Keep screen awake** starts on. Switch it off in Home set
 
 Choose **QR** next to the lobby code or tap the room code in the header. Friends can scan the invite with their phone camera. Your browser creates the code locally using only the public invite link.
 
+In the lobby, tap the light yellow crown button beside another connected player twice within three seconds to make them host. The first tap turns the button dark gold. Tap elsewhere to cancel. Both players keep their seats, and the first player and game settings stay the same. The previous host’s private recovery code expires immediately.
+
 ## Save and resume
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If every human disconnects without saving, the room closes after 30 seconds in multiplayer or 2 minutes when the host is the only human. Spectators do not keep it open.

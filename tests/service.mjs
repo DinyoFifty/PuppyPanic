@@ -1327,6 +1327,51 @@ test('A finished round clears session tokens but preserves the solo code through
  wait(soloGraceMs+1)
  await api(2,'rejoin',{tabId:crypto.randomUUID(),hostKey:host.hostKey,reclaim:true},404)
 })
+test('Lobby handoff moves authority and rotates the private host code without moving either seat',async t=>{
+ freshClock(t)
+ const a={tabId:crypto.randomUUID()},b={tabId:crypto.randomUUID()}
+ const host=await api(0,'create',{...a,name:'Host',reclaim:true})
+ code=host.code
+ a.leaseEpoch=host.leaseEpoch
+ const guest=await api(1,'join',{...b,name:'Guest',reclaim:true})
+ b.leaseEpoch=guest.leaseEpoch
+ const setup=await api(0,'bot',a)
+ const handoff={...a,step:setup.step,target:guest.me,actionSeq:1}
+ await api(1,'transferHost',{...handoff,...b,target:host.me},400)
+ for(const target of [host.me,setup.players.find(p=>p.bot).id,'unknown']){
+  await api(0,'transferHost',{...handoff,target},400)
+ }
+ assert((await api(0,'transferHost',{...handoff,step:guest.step})).conflict)
+ const result=await api(0,'transferHost',handoff)
+ assert.equal(result.host,guest.me)
+ assert.equal(result.me,host.me)
+ assert.equal(result.step,setup.step+1)
+ assert.deepEqual(result.players,setup.players)
+ assert.equal(result.first,setup.first)
+ assert(!result.hostKey)
+ assert((await api(0,'transferHost',handoff)).duplicate)
+ await api(0,'start',{...a,actionSeq:2,step:result.step},400)
+ const current=await api(1,'view',b)
+ assert.equal(current.host,guest.me)
+ assert(current.hostKey&&current.hostKey!==host.hostKey)
+ const play=await api(1,'start',{...b,step:current.step,actionSeq:1})
+ assert.equal(play.phase,'play')
+ await api(1,'transferHost',{...b,step:play.step,actionSeq:2,target:host.me},400)
+})
+test('A player who disconnects before the second tap cannot be made host',async t=>{
+ freshClock(t)
+ const tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId,reclaim:true})
+ code=host.code
+ const guest=await api(1,'join',{name:'Guest'})
+ await api(1,'disconnect')
+ const lease={tabId,leaseEpoch:host.leaseEpoch}
+ const view=await api(0,'view',lease)
+ await api(0,'transferHost',{...lease,step:view.step,target:guest.me,actionSeq:1},400)
+ const same=await api(0,'view',lease)
+ assert.equal(same.host,host.me)
+ assert.equal(same.hostKey,host.hostKey)
+})
 test('A second human disables solo recovery and a migrated host receives a different code',async t=>{
  const wait=freshClock(t)
  const tabId=crypto.randomUUID()

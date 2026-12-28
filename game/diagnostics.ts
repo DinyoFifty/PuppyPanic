@@ -4,7 +4,7 @@ import type {Room} from './engine.ts'
 // enter the ring. Seat ordinals refer only to the roster at this revision.
 const actions=('unknown create join rejoin leave forget save disconnect view spectate pups pause resume '+
  'preferences bot kick pack preset reaction revive meter curse extraPuppies combos full quick untimed first start lobby '+
- 'botSpeed arrange preview play choose draw blind bark shuffleNow feedNow alterNow cancelNow cancelShuffle alarm requestSeat cancelSeat approveSeat denySeat rotateHostCode').split(' ')
+ 'botSpeed arrange preview play choose draw blind bark shuffleNow feedNow alterNow cancelNow cancelShuffle alarm requestSeat cancelSeat approveSeat denySeat rotateHostCode transferHost').split(' ')
 const reasons=['ok','duplicate','stale','conflict','ignored','lease','denied','invalid','invariant','damaged','busy',
  'internal','timeout','bot','reaction','controller','retry','turn','pending','window'] as const
 const phases=['unknown','lobby','play','end']

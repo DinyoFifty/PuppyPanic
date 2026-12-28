@@ -136,7 +136,7 @@ export function Header({room,sound,toggle,show,children}:{children?:ReactNode;ro
  {children}</header>
 }
 export {Modal}
-function RemoveRoom({room,send,busy}:{room:SavedRoom;send:Act;busy:boolean}){
+function useConfirmTap(){
  const [until,setUntil]=useState(0)
  const button=useRef<HTMLButtonElement>(null)
  useEffect(()=>{
@@ -157,14 +157,19 @@ function RemoveRoom({room,send,busy}:{room:SavedRoom;send:Act;busy:boolean}){
    document.removeEventListener('visibilitychange',cancel)
   }
  },[until])
- function remove(){
+ function confirmed(){
   const now=Date.now()
-  if(now>=until){setUntil(now+3000);return}
+  if(now>=until){setUntil(now+3000);return false}
   setUntil(0)
-  void send({action:'forget',code:room.code,leaseEpoch:room.leaseEpoch})
+  return true
  }
- return <button ref={button} type="button" className="circle little" disabled={busy} onClick={remove}
-  data-confirm-remove={!!until||undefined} aria-label={until?'Confirm removal of room '+room.code+'. Solo rooms will be deleted.':'Remove room '+room.code}><X/></button>
+ return {button,armed:!!until,confirmed}
+}
+function RemoveRoom({room,send,busy}:{room:SavedRoom;send:Act;busy:boolean}){
+ const {button,armed,confirmed}=useConfirmTap()
+ return <button ref={button} type="button" className="circle little" disabled={busy}
+  onClick={()=>{if(confirmed())void send({action:'forget',code:room.code,leaseEpoch:room.leaseEpoch})}}
+  data-confirm-remove={armed||undefined} aria-label={armed?'Confirm removal of room '+room.code+'. Solo rooms will be deleted.':'Remove room '+room.code}><X/></button>
 }
 function remainingTime(expires:number,now:number,phase:SavedRoom['phase']){
  const minutes=Math.min(roomHours[phase]*60,Math.ceil((expires-now)/60000))
@@ -674,6 +679,16 @@ export function useCounter(value:string|number,instant=false){
  },[value,instant])
  return <span className="counter"><span ref={reel}><i aria-hidden="true"/>{value}</span></span>
 }
+function MakeHost({player,busy,send}:{player:View['players'][number];busy:boolean;send:Act}){
+ const {button,armed,confirmed}=useConfirmTap()
+ const label='Make '+player.name+' host'
+ return <>
+  <button ref={button} type="button" className="circle little makeHost" disabled={busy}
+   title={label} aria-label={armed?'Confirm changing host to '+player.name:label} data-repeat={armed?'':undefined}
+   onClick={()=>{if(confirmed())void send({action:'transferHost',target:player.id})}}><Crown/></button>
+  {armed&&createPortal(<div className="toast" role="status">Tap the crown again to make {player.name} host.</div>,document.body)}
+ </>
+}
 export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=false,savingSetup,readRoom}:{
  r:View;temporary:boolean;send:Act;show:(s:string)=>void;busy:boolean;savingBots?:boolean;savingSetup:boolean;readRoom:()=>View|null
 }){
@@ -711,6 +726,7 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
    {r.players.map(p=><div className="playerline" key={rowKey(p)}>
     <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
+    {host&&p.id!==r.me&&!p.bot&&!p.away&&p.connected&&<MakeHost key={r.leaseEpoch} player={p} busy={busy} send={send}/>}
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} data-bot-action={p.bot?'remove':undefined}
      onClick={()=>p.bot?changeBot(p.id):send({action:'kick',target:p.id})} disabled={p.bot?botLocked:busy}><X size={17}/></button>}
    </div>)}
@@ -898,7 +914,7 @@ export function Help({r}:{r:View|null}){
  <div className="helpintro"><Avatar dog={0}/><h3>Be the last player alive.</h3></div>
  <RoomGuide r={r}/>
  <ol className="help">
- <li><strong>Set up a room.</strong> Choose a pup and a nickname. Create a room and send your invite link to the other players. The host starts the round.</li>
+ <li><strong>Set up a room.</strong> Choose a pup and a nickname. Create a room and send your invite link to the other players. The host can tap the crown twice beside another connected player to make them host.</li>
  <li><strong>Take a turn.</strong> Tap a teal card to read it. Confirm to play or tap it again to cancel. A gold outline shows a possible match. Draw when you’re done.</li>
  <li><strong>Handle an explosion.</strong> Play {label('zombie',rev)} and pick a secret spot in the pile for the Exploding Puppy. {rev?'If anyone is dead, choose one of them to return. Dead players can still play Nope and eligible NOW cards. Dimmed cards are unavailable.':'If you are eliminated, discard your remaining hand. God Dog returns to the mat and any hidden Exploding Puppy returns to the draw pile.'}</li>
  <li><strong>Match cards.</strong> Two matching Dogs let you take a card by position. Three let you ask for a specific card. Pick your target before confirming. Feral Dog fills any Dog slot. Special combos allow other eligible cards with matching names. Neither Defuse counts, even with Clone. A combo replaces the cards’ usual effects.</li>

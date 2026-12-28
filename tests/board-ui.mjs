@@ -921,6 +921,16 @@ test('Expired private placements leave both notification slots available to late
  assert.doesNotMatch(html,/Clairvoyance NOW/)
 })
 
+test('The lobby host gets a crown button only beside other connected humans',()=>{
+ const guest={...human,id:'guest',name:'Visitor',connected:true}
+ const r={...table,phase:'lobby',players:[{...human,connected:true},guest,
+  {...guest,id:'away',name:'Away',connected:false},...bots]}
+ const html=render(Lobby,{r})
+ assert.equal(html.match(/class="circle little makeHost"/g)?.length,1)
+ assert.match(html,/aria-label="Make Visitor host"/)
+ assert.doesNotMatch(render(Lobby,{r:{...r,me:'guest'}}),/makeHost/)
+ assert.match(render(Lobby,{r,busy:true}),/class="circle little makeHost" disabled/)
+})
 test('Only the host gets repeatable controls for bots, never for human seats',()=>{
  const guest={...bots[0],id:'guest',bot:false,name:'Visitor'}
  const r={...table,phase:'lobby',players:[human,guest,...bots]}

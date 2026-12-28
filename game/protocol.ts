@@ -20,7 +20,7 @@ const reactions=z.object({
 const erasure=z.strictObject({action:z.literal('deleteData'),playerId:z.guid(),v:z.literal('DELETE')})
 const schema=z.object({
  action:z.enum(['getPreferences','savePreferences','profile','saveProfile','stats','rate','report','saved','create','join','rejoin','view','spectate','disconnect','pups','leave','forget','save',
-  'pause','resume','preset','bot','kick','requestSeat','cancelSeat','approveSeat','denySeat','rotateHostCode','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
+  'pause','resume','preset','bot','kick','transferHost','requestSeat','cancelSeat','approveSeat','denySeat','rotateHostCode','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
   'botSpeed','arrange','preview','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:text,token:text,code:text,tabId:identifier,
  ordered:z.optional(z.boolean()),windowId:counter,sync:z.optional(z.boolean()),layoutVersion:counter,revision:counter,
