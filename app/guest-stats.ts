@@ -35,7 +35,7 @@ export function mergeStats(id:string,local:Stats|null,incoming:Stats):Stats{
 }
 
 // Record the accepted play-to-end transition before Safari can suspend the tab.
-export function finishRound(id:string,local:Stats|null,v:View){
+export function finishRound(id:string,local:Stats|null,v:View,recorded?:(before:Stats|null,after:Stats)=>void){
  const me=v.players.find(p=>p.id===v.me)
  if(v.spectator||!me||me.bot||!v.match)return local
  const stored=readStats(id)
@@ -45,6 +45,7 @@ export function finishRound(id:string,local:Stats|null,v:View){
   saves:(base?.saves??0)+me.saves,draws:(base?.draws??0)+me.draws,
   tricks:(base?.tricks??0)+me.played,deaths:(base?.deaths??0)+(me.deaths??0)}
  if(!valid(result))return local
+ recorded?.(base,result)
  save(key(id),encodeLocal({...result,matches:[v.match,...(stored?.matches??[])].slice(0,64)}))
  return result
 }

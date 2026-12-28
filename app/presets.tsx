@@ -1,3 +1,4 @@
+import {cleanInput,cleanName} from '../game/profile'
 import {bindEditor} from './home-keyboard'
 import {useState} from 'react'
 import {Trash2} from 'lucide-react'
@@ -13,8 +14,8 @@ function load(key:string){
   const data=decodeLocal(read(key))
   if(Array.isArray(data))for(const row of data.slice(0,limit)){
    const setup=parsePreset(row?.setup)
-   if(setup&&typeof row.name==='string'&&row.name.trim()&&row.name.length<=24&&!rows.some(p=>p.name===row.name))
-    rows.push({name:row.name,setup})
+   const name=cleanName(row?.name)
+   if(setup&&name&&name.length<=24&&!rows.some(p=>p.name===name))rows.push({name,setup})
   }
  }catch{/* Leave malformed storage alone until the host saves. */}
  return rows
@@ -25,7 +26,7 @@ export function Presets({r,apply,locked,applying}:{
  const [key]=useState(()=>'presets.'+read('guest'))
  const [rows,setRows]=useState(()=>load(key))
  const [input,type]=useState(''),[message,notify]=useState(''),[confirm,ask]=useState('')
- const name=input.trim()
+ const name=cleanName(input)
  const current=presetFor(r)
  const replacing=rows.some(p=>p.name===name)
  function write(next:Entry[],result:string){
@@ -42,7 +43,7 @@ export function Presets({r,apply,locked,applying}:{
     write([{name,setup:current},...rows.filter(p=>p.name!==name)],'Saved '+name+'.')
   }}>
    <input className="manual" ref={bindEditor} aria-label="Setup name" placeholder="Setup name" maxLength={24} value={input}
-    onChange={e=>{type(e.target.value);ask('');notify('')}}/>
+    onChange={e=>{type(cleanInput(e.target.value).slice(0,24));ask('');notify('')}}/>
    <button className="pill" disabled={locked||!name||(!replacing&&rows.length>=limit)}>{replacing?'Replace':'Save'}</button>
   </form>
   {rows.length===limit&&<small>Replace or delete a setup to save another.</small>}

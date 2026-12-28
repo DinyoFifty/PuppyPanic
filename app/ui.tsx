@@ -2,7 +2,7 @@
 'use client'
 import {createPortal} from 'react-dom'
 import {lazy,memo,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
-import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,ClipboardPaste,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
+import {Info,X,ChevronRight,ChevronLeft,Dices,Shuffle,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,ClipboardPaste,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import type {DiscardSlot} from './card-motion'
 import {ActionButton} from './pending'
@@ -17,13 +17,13 @@ import {bindEditor,bindHomeKeyboard} from './home-keyboard'
 import {cardSearch} from './hand-order'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
-import {settlePrint,inks,cardPrint,backArt,faceArt,explosionEdition,explosions,printGrid,type BackKind} from './artwork'
+import {settlePrint,inks,cardPrint,backArt,faceArt,printEdition,explosions,sufferingPrints,printGrid,type BackKind} from './artwork'
 import {QrCode,Settings,SlidersHorizontal,Pause,Save,House,Search} from 'lucide-react'
 import {cards} from '../game/model'
-import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
+import {deckVersion,rageReserves,tableCounts,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,soloHost,type SavedRoom} from '../game/model'
 import {read,save} from './identity'
-import {limitName,validAvatar,validPlayerId,type ProfileFields} from '../game/profile'
+import {cleanName,cleanInput,limitName,validAvatar,validPlayerId} from '../game/profile'
 import {pups,colors,packs,capacity,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
@@ -203,16 +203,23 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
 export function pupSwipe(dx:number,dy:number){
  return Math.abs(dx)>=28&&Math.abs(dx)>1.5*Math.abs(dy)?(dx<0?1:-1):0
 }
-export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit,preview}:{preview?:(breed:string)=>void;edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
- const [favoriteKey]=useState(()=>'favoritePup.'+read('guest'))
+// React Bits ClickSpark, adapted to a fixed ring of ink strokes around the selected pup.
+// A keyed portrait restarts one short CSS animation, with no canvas or idle frame loop.
+function PupSpark(){
+ return <span className="pupSpark" aria-hidden="true">
+  {Array.from({length:8},(_,i)=><i key={i} style={{transform:'rotate('+(i+.5)*45+'deg)'}}/>)}
+ </span>
+}
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,submitPup,visitor,preview}:{preview?:(breed:string)=>void;visitor?:boolean;submitPup:(id:number)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+ const favoriteKey='favoritePup.'+(visitor?'':read('guest'))
  const [favorite,star]=useState(()=>{
   const value=read(favoriteKey)
   return value&&validAvatar(Number(value))?Number(value):null
  })
  // Server-only recovery may finish after the form is already interactive.
  // A blank edit and an explicit Corgi pick are both real choices.
- const [draft,setName]=useState<string>(),[selection,setChosen]=useState<number|null>(favorite)
- const name=draft??name0,chosen=selection??dog0
+ const [draft,setName]=useState<string>(),[selection,setChosen]=useState({dog:favorite,picked:false})
+ const name=draft??name0,chosen=selection.dog??dog0
  const [join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
  const [warn,setWarn]=useState<'name'|'code'|''>('')
  const swipe=useRef<PointerEvent|null>(null)
@@ -225,7 +232,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  // A temporarily occupied pup changes only the proposed seat, never the profile.
  const dog=used.includes(chosen)?Math.max(0,pups.findIndex((_,i)=>!used.includes(i))):chosen
  const full=used.length>=capacity()
- function rename(nickname:string){setName(nickname);edit({nickname});setWarn('')}
+ function rename(nickname:string){setName(nickname);setWarn('')}
  const nameBox=useRef<HTMLInputElement>(null)
  const codeBox=useRef<HTMLInputElement>(null)
  const landing=useRef<HTMLElement>(null)
@@ -244,8 +251,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  },[join,code])
  function pick(i:number,play=false){
   setPinned(false)
-  setChosen(i)
-  edit({avatarId:i})
+  setChosen({dog:i,picked:true})
   if(play)preview?.(pups[i])
  }
  function randomPup(){
@@ -277,19 +283,21 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  }
  function cycleButton(by:number){
   const i=nextPup(by)
-  return <button data-repeat="" className="circle" type="button" disabled={full||i===dog} data-menu-sound={pups[i]}
-   onClick={()=>pick(i)} aria-label={by<0?'Previous pup':'Next pup'}>
-   {by<0?<ChevronLeft/>:<ChevronRight/>}
+  return <button data-repeat="" className="pupStep" type="button" disabled={full||i===dog} data-menu-sound={pups[i]}
+   onClick={()=>pick(i)} aria-label={by<0?'Previous pup':'Next pup'} title={full||i===dog?undefined:pups[i]}>
+   <span className="circle" aria-hidden="true">{by<0?<ChevronLeft/>:<ChevronRight/>}</span>
+   {!full&&i!==dog&&<span className="nextPortrait" aria-hidden="true"><Avatar dog={i}/></span>}
   </button>
  }
  function go(){
   if(watchOnly||busy)return
   if(playing){send({action:'rejoin',code});return}
   if(full)return
-  const nickname=limitName((nameBox.current?.value??name).trim())
+  const nickname=limitName(cleanName(nameBox.current?.value??name))
   if(!nickname){setWarn('name');nameBox.current?.focus({preventScroll:true});return}
   if(join&&!validRoomCode(code)){setWarn('code');codeBox.current?.focus({preventScroll:true});return}
   if(nickname!==name.trim())rename(nickname)
+  submitPup(chosen)
   setWarn('');send(join?{action:'join',name:nickname,dog,code,v:'checkSeat'}:{action:'create',name:nickname,dog})
  }
  const heading=<>
@@ -313,7 +321,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
      onPointerDown={e=>{
       swipe.current=e.isPrimary&&e.button===0&&!full?e.nativeEvent:null
       if(swipe.current&&e.pointerType==='mouse')e.currentTarget.setPointerCapture(e.pointerId)
-     }} onPointerCancel={()=>{swipe.current=null}} onPointerUp={endSwipe}><Avatar dog={dog} portrait/></div>
+     }} onPointerCancel={()=>{swipe.current=null}} onPointerUp={endSwipe}><Avatar dog={dog} portrait/>{selection.picked&&chosen===dog&&<PupSpark/>}</div>
     {cycleButton(1)}
    </div>
    <div className="breedName">
@@ -322,20 +330,20 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
      {pinned&&dog===favorite&&<><Star className="pinInk"/><Star className="pinSpark"/><Star className="pinSpark"/></>}
     </button>
     <span aria-live="polite">{full?'Room full':pups[dog]}</span>
-    <button data-repeat="" type="button" data-cue="pup" title="Random pup" aria-label="Random pup" disabled={full||used.length>=pups.length-1} onClick={randomPup}><Dices/></button>
+    <button data-repeat="" type="button" data-cue="pup" title="Random pup" aria-label="Random pup" disabled={full||used.length>=pups.length-1} onClick={randomPup}><Shuffle/></button>
    </div>
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">
    <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox}
     aria-invalid={warn==='name'||undefined} aria-describedby={warn==='name'?'entryWarning':undefined}
-    value={name} onChange={e=>rename(limitName(e.target.value))}/>
+    value={name} onChange={e=>rename(limitName(cleanInput(e.target.value)))}/>
    <button data-repeat="" className="roll" data-menu-sound="dice" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
    </>}
    {join&&<><label htmlFor="code">Room code</label><div className="inbox">
     <input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" ref={codeBox}
      aria-invalid={warn==='code'||undefined} aria-describedby={warn==='code'?'entryWarning':full&&!playing?'roomFull':undefined}
-     value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/>
+     value={code} onChange={e=>{setWarn('');setCode(e.target.value.replace(/[^a-zA-Z0-9]/g,'').toUpperCase().slice(0,7))}}/>
     {full&&!playing&&<span id="roomFull" role="status">Room full</span>}
    </div></>}
    {warning&&<div id="entryWarning" role="alert" className="warning">{warning}</div>}
@@ -434,6 +442,7 @@ function HostRecoveryDialog({send,busy,room,close}:RecoveryProps&{close:()=>void
  useLayoutEffect(()=>bindEditor(field.current),[])
  function parse(value:string){
   const raw=value.trim()
+  if(!/^[a-z0-9]{7}-[a-f0-9-]{36}$/i.test(raw))return
   const code=normalizeCode(raw.slice(0,7)),hostKey=raw.slice(8).toLowerCase()
   if(validRoomCode(code)&&raw[7]==='-'&&validPlayerId(hostKey)&&(!room||code===room))return {code,hostKey}
  }
@@ -532,11 +541,12 @@ export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
   return ()=>clearTimeout(timer)
  },[copied])
  async function copy(value:string,what:string){
-  try{await navigator.clipboard.writeText(value);setCopied(what)}catch{setManual(value)}
+  try{await navigator.clipboard.writeText(value);setManual('');setCopied(what)}
+  catch{setCopied('');setManual(value)}
  }
  return <div className="share">
-  <div className="tag">Private room code</div>
-  <div className="inviteCode"><button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
+  <div className="tag" role="status">{copied==='code'?'Room code copied':'Private room code'}</div>
+  <div className="inviteCode"><button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code" aria-label={'Copy room code '+r.code}>{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
    <button className="pill" aria-label="Invite QR code" aria-expanded={scanning} onClick={()=>scan(!scanning)}><QrCode/>QR</button>
   </div>
   {scanning&&url&&<div className="inviteQR">
@@ -544,7 +554,7 @@ export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
   </div>}
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
   {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Puppy Panic',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
-  {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
+  {manual&&<><small role="status">Select and copy the {manual===r.code?'code':'link'} below.</small><input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/></>}
  </div>
 }
 type Setup={pending:SwitchDraft[];locked:boolean;saving:boolean;change:(c:SwitchDraft)=>void}
@@ -558,8 +568,9 @@ export function Switch({name,hint,on,setup,command,children,eligible=true,row}:{
   data-menu-sound={command.action==='pack'?command.pack:command.action==='extraPuppies'?command.target??command.action:command.action}
   aria-busy={wait&&!related&&eligible?true:undefined} data-related={related&&eligible||undefined}
   aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}
-  style={row===undefined?undefined:css({'--row':row})}>
- {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
+  data-pack={command.action==='pack'?command.pack:undefined}
+  style={css({'--row':row,'--pack':command.action==='pack'?packs[command.pack].color:undefined})}>
+ {command.action==='pack'?<span className="packPrint">{children}</span>:children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
 }
 function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;setup:Setup}){
  const enabled=!!r.extraPuppies?.enabled
@@ -614,8 +625,9 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
     }}>
     {rows.map(({id,eligible,selected,quantity,preview},row)=>{
      const card=extraCards[id]
+     const shared=id==='reverse2'&&r.packs.includes('rage')
      return <Switch key={id} row={row} name={card.name} on={selected} setup={setup} eligible={eligible}
-      command={set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
+      command={set(!selected,id)} hint={<><b>{shared?deck.pool[id]+' total · '+quantity+' from Extras':eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {shared&&'Rage supplies the rest. '}{card.desc}</>}>
       <CardArt k={id}/>
      </Switch>
     })}
@@ -627,13 +639,18 @@ export function DeckList({r}:{r:View}){
  const {n,pool,reserve,size,draw,variable}=deckPreview(r)
  const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
  const version=r.phase==='lobby'?deckVersion:r.deckVersion??12
+ const spares=rageReserves(r.packs,n,version)
+ const withoutRage=spares?tableCounts({...r,packs:r.packs.filter(k=>k!=='rage')},n):null
  const boosts=twinsEnabled&&version>=13&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
  const maxTeam=Math.min(n-1,boosts+2)
  return <><div className="subtitle">{n} players · {size} cards · {draw} in the draw pile{r.quick&&r.phase!=='lobby'?' before the quick cut':''}</div>
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {variable&&'Protected cards go back into the pile, so the total depends on the shuffle. '}{r.quick&&'The list below shows copies before the quick cut. '}Tap a card to see its effect.</p>
+ {spares>0&&<p>{spares===1?'One regular Defuse starts':'Two regular Defuses start'} in the draw pile. {r.revive&&'These save you without reviving anyone. '}Open a card to compare its count with Rage off.</p>}
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
- <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive,version)}</p>
+ <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary>
+  {withoutRage&&<p className="fine">Without Rage · {withoutRage[k]??0} {withoutRage[k]===1?'copy':'copies'} · With Rage · {pool[k]}</p>}
+  <p>{explain(k,r.revive,version)}</p>
   {k==='plusPlus'&&<>
    {boosts>1&&<p>This deck supports up to {boosts} boosts. Each adds one to the effect.</p>}
    <ul className="compatible">{keys.filter(key=>plusEffects[key]).map(key=><li key={key}><b>{label(key,r.revive)}</b> · {
@@ -641,10 +658,11 @@ export function DeckList({r}:{r:View}){
     plusEffects[key]!.desc+(boosts>1?' Up to '+plusAmount(key,boosts)+' with all boosts.':'')
    }</li>)}</ul>
   </>}
+  {k==='suffer'&&<div className="explosionPrints">{sufferingPrints.map(file=><CardImage key={file} file={file}/>)}</div>}
   {k==='boom'&&<div className="explosionPrints">{explosions.map((file,i)=><CardArt key={file} k={k} offset={i}/>)}</div>}
  </details>)}</div>
  {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}
- <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
+ <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps.'} Matching dogs come in sets of {version>=15&&r.packs.includes('rage')?'five':'four'}.</p></>
 }
 function SetupSelect({id,value,setup,children}:{id:'reaction'|'first';value:number|string;setup:Setup;children:ReactNode}){
  const {locked:disabled,saving}=setup
@@ -689,11 +707,61 @@ function MakeHost({player,busy,send}:{player:View['players'][number];busy:boolea
   {armed&&createPortal(<div className="toast" role="status">Tap the crown again to make {player.name} host.</div>,document.body)}
  </>
 }
+const gallery:{pack:Exclude<Pack,'zombie'>|'extra';prints:Key[]}[]=[
+ {pack:'implode',prints:['reverse','implode','alter']},
+ {pack:'streak',prints:['mark','streak','see5']},
+ {pack:'good',prints:['god','arm','devil']},
+ {pack:'bark',prints:['share','bark','alterNow']},
+ {pack:'rage',prints:['revealSteal','trap','suffer']},
+ {pack:'extra',prints:['reverse2','plusPlus','twins']}
+]
+function ExpansionGallery({r,close}:{r:View;close:()=>void}){
+ const track=useRef<HTMLDivElement>(null)
+ const [index,setIndex]=useState(0)
+ const {pack,prints}=gallery[index]
+ const info=pack==='extra'?{name:'Extra Puppies',description:'Customize your mix of extra cards in Game setup.'}:packs[pack]
+ const enabled=pack==='extra'?r.extraPuppies?.enabled:r.packs.includes(pack)
+ function move(by:number){
+  const el=track.current!
+  const smooth=!el.closest('.calm,.stillCards')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollTo({left:el.clientWidth*(index+by),behavior:smooth?'smooth':'instant'})
+ }
+ return <Modal title="Expansion gallery" close={close}>
+  <div className="packGallery" role="region" aria-label="Expansion artwork" aria-roledescription="carousel"
+   onKeyDown={e=>{
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return
+    e.preventDefault()
+    move(e.key==='ArrowLeft'?-1:1)
+   }}>
+   <div ref={track} className="packTrack" data-swipe="" tabIndex={0} aria-label="Swipe or use arrow keys to browse expansions"
+    onScroll={e=>{
+     const el=e.currentTarget
+     if(el.clientWidth)setIndex(Math.min(gallery.length-1,Math.max(0,Math.round(el.scrollLeft/el.clientWidth))))
+    }}>
+    <CardSet motion={false}>{gallery.map(g=><div key={g.pack} className="packFan" aria-hidden="true"
+     style={css({'--pack':g.pack==='extra'?'#a7ece2':packs[g.pack].color})}>
+     {g.prints.map(k=><CardArt key={k} k={k}/>)}
+    </div>)}</CardSet>
+   </div>
+   <div className="row">
+    <button className="circle" aria-label="Previous expansion" aria-disabled={index===0} onClick={()=>move(-1)}><ChevronLeft/></button>
+    <div aria-live="polite" aria-atomic="true">
+     <small>{index+1} / {gallery.length} · {enabled?'On':'Off'}</small>
+     <h3>{info.name}</h3>
+    </div>
+    <button className="circle" aria-label="Next expansion" aria-disabled={index===gallery.length-1} onClick={()=>move(1)}><ChevronRight/></button>
+   </div>
+   <p>{info.description}</p>
+   <small>{prints.map(k=>label(k,r.revive)).join(' · ')}</small>
+  </div>
+ </Modal>
+}
 export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=false,savingSetup,readRoom}:{
  r:View;temporary:boolean;send:Act;show:(s:string)=>void;busy:boolean;savingBots?:boolean;savingSetup:boolean;readRoom:()=>View|null
 }){
  const host=room.host===room.me
  const [cardsOpen,openCards]=useState(false)
+ const [galleryOpen,openGallery]=useState(false)
  const [drafts,setDrafts]=useState<SwitchDraft[]>([])
  const [queue]=useState(()=>switchQueue(setDrafts))
  const [edits,display]=useState<BotEdit[]>([])
@@ -723,8 +791,8 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
    <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" data-bot-action="add" onClick={()=>changeBot()} disabled={botLocked}><Bot/> Add bot</button>}</div>
    <div className="playerlist" aria-busy={edits.length>0} ref={roster}>
    <MovingRows scope={roster} selector=".playerline" sequence={r.players.map(rowKey).join(',')} depart>
-   {r.players.map(p=><div className="playerline" key={rowKey(p)}>
-    <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
+   {r.players.map(p=><div className="playerline" key={rowKey(p)} data-self={p.id===r.me||undefined}>
+    <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false&&<span className="awayLabel"> · Away</span>}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48" role="img" aria-label="Host"/>:p.bot&&<Bot size={17} role="img" aria-label="Bot"/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
     {host&&p.id!==r.me&&!p.bot&&!p.away&&p.connected&&<MakeHost key={r.leaseEpoch} player={p} busy={busy} send={send}/>}
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} data-bot-action={p.bot?'remove':undefined}
@@ -741,10 +809,12 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
   <div className="paper rules" aria-busy={savingSetup}>
    <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>openCards(true)}><Layers3/><span aria-live="polite">{total} cards</span></button></div>
    {host&&<Presets r={r} apply={preset=>queue.add({action:'preset',preset},readRoom,send)} locked={locked} applying={applying}/>}
-   <div className="tag">Zombie Puppies · Base deck</div>
-   <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie" revive={r.revive}/></Switch>
-   <div className="tag">Expansions</div>
-   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k}/></Switch>)}
+   <div className="tag">Base deck</div>
+   <Switch name={r.revive?'Zombie Puppies':'Regular Puppies'} hint={r.revive?'Zombie Defuses save you and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie" revive={r.revive}/></Switch>
+   <div className="tag packHeading">Expansions <span>· {r.packs.filter(k=>k!=='zombie').length} selected</span>
+    <button className="pill" aria-label="Expansion gallery" onClick={()=>openGallery(true)}><Layers3 size={18}/> Gallery</button>
+   </div>
+   {(['implode','streak','good','bark','rage'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k==='rage'?'trap':k}/></Switch>)}
    <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} setup={setup} command={{action:'curse'}}><CardArt k="curse"/></Switch>
    <ExtraSetup r={r} deck={deck} setup={setup}/>
    <details className="more"><summary>More settings</summary>
@@ -762,6 +832,7 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
    </details>
   </div>
  </section></div>
+ {galleryOpen&&<ExpansionGallery r={r} close={()=>openGallery(false)}/>}
  {cardsOpen&&<Modal title="Deck breakdown" close={()=>openCards(false)}><DeckList r={r}/></Modal>}</>
 }
 declare const __EP_ART__:string
@@ -801,13 +872,19 @@ export function CardSet({match='',viewer,revive=true,futureArt,active=false,moti
   image.src=sheet
   return()=>{live=false;image.onload=image.onerror=null}
  },[active])
- const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt,preview:active&&ready,motion,discard}),[revive,match,futureArt,active,ready,motion,discard])
+ const value=useMemo(()=>({revive,edition:printEdition(match),futureArt,preview:active&&ready,motion,discard}),[revive,match,futureArt,active,ready,motion,discard])
  return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>
 }
 export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:number}){
  const set=useContext(ArtContext)
- const file=faceArt(k,revive??set.revive,set.edition+offset)
+ const file=faceArt(k,revive??set.revive,k==='boom'?set.edition+offset:set.edition)
  return <CardImage key={file} file={file}/>
+}
+// These prints share a lighter title strip, including both editions of
+// Shared Suffering and every frame of the Reverse Attack animation.
+const printTitles:Partial<Record<string,string>>={
+ 'cards/trap.webp':'trap','cards/suffer.webp':'suffer','cards/suffer-party.webp':'suffer',
+ 'cards/revealSteal.webp':'revealSteal','cards/badDecision.webp':'badDecision','cards/reverse2.webp':'reverse2'
 }
 // Turn updates change availability and labels more often than the artwork.
 // Keep the image and its ref untouched when the print and art context agree.
@@ -838,7 +915,7 @@ const CardImage=memo(function CardImage({file,back}:{file:string;back?:BackKind}
  },[attempt])
  const frame=back?'backArt':'cardArt'
  const style=preview?printPreview(file):undefined
- if(attempt>=2&&style)return <span aria-hidden="true" className={frame} style={style}/>
+ if(attempt>=2&&style)return <span aria-hidden="true" className={frame} data-print-title={printTitles[file]} style={style}/>
  if(attempt>=2)return <span aria-hidden="true" className={frame+' artFallback'}>
   {back==='god'?<Star/>:back==='devil'?<X/>:<PawPrint/>}
  </span>
@@ -848,7 +925,7 @@ const CardImage=memo(function CardImage({file,back}:{file:string;back?:BackKind}
  const src=!attempt&&typeof art==='string'?art:basePath+file+'?v='+artVersion+(attempt?'&retry=1':'')
  // Cached cards need no preview. Painting the entire sheet beneath each
  // already loaded print costs WebKit a rescale on fast hand changes.
- return <span className={frame} ref={animate} data-extra-shine={extra&&motion||undefined}><picture>
+ return <span className={frame} ref={animate} data-print-title={printTitles[file]} data-extra-shine={extra&&motion||undefined}><picture>
   <img ref={node=>{
     const frame=node?.parentElement?.parentElement
     if(style&&node&&frame&&(!node.complete||!node.naturalWidth))Object.assign(frame.style,style)
@@ -891,7 +968,7 @@ function CardLookup({r}:{r:View|null}){
    <button className="pill" aria-pressed={!showAll} onClick={()=>setAll(false)}>This room</button>
    <button className="pill" aria-pressed={showAll} onClick={()=>setAll(true)}>Show all</button>
   </div>}
-  <div className="findCard"><Search size={19}/><input type="search" ref={bindEditor} aria-label="Search cards by name" placeholder="Search cards by name" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>
+  <div className="findCard"><Search size={19}/><input type="search" maxLength={80} ref={bindEditor} aria-label="Search cards by name" placeholder="Search cards by name" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(cleanInput(e.target.value).slice(0,80))}/></div>
   <div role="status" className={keys.length?'handAssist':'fine'}>{keys.length?keys.length+(keys.length===1?' match':' matches'):room?'No matches in this room. Try Show all.':'No matching cards.'}</div>
   {room&&!term?<DeckList r={room}/>:<div className="decklist">{keys.map(k=><details key={k}>
    <summary><CardArt k={k} revive={revive}/>{label(k,revive)}</summary>
@@ -936,6 +1013,8 @@ export function Help({r}:{r:View|null}){
  {rev&&<p><b>While dead.</b> You keep your cards and marks. Sit out Garbage Collection and Potluck, but contribute to Grave Robber. Death cancels any I’ll Take That claim involving you.</p>}
  <p><b>Imploding Puppy.</b> If you draw it face down, turn it over and hide it in the pile. If it’s already face up, no card can save you.{rev&&' Whoever revives you returns it face up.'}</p>
  <p><b>Streaking Puppy.</b> Keep one Exploding Puppy you draw in your hand. A second one goes off. Losing Streaking Puppy or discarding the hidden bomb also triggers an explosion. If someone takes the bomb, they need the save instead.{rev&&' You cannot pass a bomb through Feed the Dead. If you lose Streaking Puppy while dead and still have the bomb at revival, you die again immediately.'}</p>
+ <p><b>Rage Puppies.</b> The deck gets extra Nopes and a fifth pup in each matching set. Rage counts Reverse (2×) and Alter the Future NOW from other packs toward its totals. Extra regular Defuses save you without reviving anyone. The last player starts with Rage. On your turn, pass it to a living rival and pick a shuffled card back. Marks and God Dog stay hidden. A Tower gives up a stash card instead. Rage cannot be Noped and you still owe your turns. Twins share Rage. If its holder dies, it moves to the next living player.</p>
+ <p><b>Booby Trap Puppy.</b> It explodes when stolen, including by a pair or trio. Drawing one or receiving one as a gift is safe. A save discards the trap.</p>
  <p><b>Barking Puppies.</b> Play one to make the living holder of its partner defuse or explode. Without a match, leave yours face up outside your hand. It cannot act alone again. A player who plays its partner targets you.</p>
  <p><b>Holding both.</b> Tap either card in your hand and choose a living opponent. This works with one puppy already face up. Continue your turn. A save returns neither card to the pile. Discard both at the end of your turn. Nope, Clone and God Dog cannot counter or copy this play.</p>
  {rev&&<p><b>After a Bark.</b> A hidden puppy stays in your hand when you die. A face-up one waits outside it. Once both holders are alive and both cards are face up, either holder can activate the pair on their turn. If the pair killed you, the player reviving you hides both in the draw pile.</p>}

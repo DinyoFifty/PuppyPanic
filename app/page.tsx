@@ -1,9 +1,11 @@
 'use client'
 import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
+import {RefreshCw,WifiOff} from 'lucide-react'
+import {newlyEarned} from './achievements'
 import {Pending} from './pending'
 import {About} from './about'
 import {Recovery} from './recovery'
-import {telemetry} from './telemetry'
+import {startDiagnostics,telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,twinsEnabled,soloHost,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,CardSet,Share,Paused,ExitOptions,LobbySeatChoice,RecoveryShortcut} from './ui'
@@ -19,7 +21,7 @@ import {rememberTrigger} from './modal'
 import {PullPuppy} from './pull-puppy'
 import {allowsBoardPull,bindBoardPull,preserveRoomScroll,reloadBoard,takeBoardReload,type BoardRefresh} from './room-scroll'
 
-import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft,safariRecoveryHint,sharedProfileKey} from './identity'
+import {clearGuestData,stopSaving,read,save,remove,openProfile,restoreProfile,ProfileSession,nicknameDraft,safariRecoveryHint,sharedProfileKey} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {leavingTable,recap} from './recap'
 import {keepAwake} from './wake'
@@ -61,6 +63,35 @@ class ProtocolMismatch extends RequestError{}
 const Reviews=lazy(()=>import('./reviews').then(({Reviews})=>({default:Reviews}),
  ()=>({default:()=><p>Round stats couldn’t load. Reload to try again.</p>})))
 const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
+function ConnectionNotice({offline}:{offline:boolean}){
+ const [slow,setSlow]=useState(false)
+ useEffect(()=>{
+  const timer=setTimeout(()=>setSlow(true),3500)
+  return ()=>clearTimeout(timer)
+ },[])
+ return <span className="networkNotice">{offline?<WifiOff size={19}/>:<RefreshCw size={19}/>}
+  {offline?'Offline. Waiting for a connection…':slow?'Slow connection. Still reconnecting…':'Reconnecting…'}
+ </span>
+}
+const loadingTips=[
+ 'Hold and drag a card to rearrange your hand.',
+ 'Play two matching dogs to steal a card from a rival.',
+ 'A Skip ends one turn. A Super Skip ends all your remaining turns.',
+ 'Tap the discard pile to look back at cards already played.',
+ 'Play three matching dogs to ask a rival for a specific card.'
+]
+function LoadingTips({motion}:{motion:boolean}){
+ const [tip,setTip]=useState(-1)
+ useEffect(()=>{
+  // Fast loads skip the hint entirely. Never delay entry into a room.
+  const first=setTimeout(()=>setTip(i=>i<0?Math.floor(Math.random()*loadingTips.length):i),650)
+  const rotate=motion?setInterval(()=>{
+   if(!document.hidden)setTip(i=>(i+1)%loadingTips.length)
+  },5500):undefined
+  return ()=>{clearTimeout(first);clearInterval(rotate)}
+ },[motion])
+ return <div className="loadingTip" aria-live="off">{tip>=0&&<span key={tip}>{loadingTips[tip]}</span>}</div>
+}
 export default function Home(){
  const [cleared,finish]=useState<boolean>()
  if(cleared!==undefined)return <main className="home"><Scene home/><section className="paper finish" role="status">
@@ -85,8 +116,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   const timer=setTimeout(()=>setServerNotice(''),5000)
   return ()=>clearTimeout(timer)
  },[serverNotice])
- const [prefs,setPrefs]=useState<Options>(()=>options())
- const [animations,setAnimations]=useState({cards:false,ui:true})
+ const [prefs,setPrefs]=useState<Options>(()=>options({motion:read('visitor.motion')!=='0'}))
+ const [animations,setAnimations]=useState(()=>({cards:read('visitor.cards')==='1',ui:read('visitor.ui')!=='0'}))
  const reduce=useSyncExternalStore(watchReducedMotion,()=>!!reduced&&reduced.matches,()=>false)
  const cardMotion=prefs.motion&&animations.cards&&!reduce
  const uiMotion=prefs.motion&&animations.ui&&!reduce
@@ -95,7 +126,11 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const [custom,setCustom]=useState(()=>read('customSounds')!=='0')
  useLayoutEffect(()=>audio.setCustomSounds(custom),[audio,custom])
  const [guard]=useState(guardClicks)
- const remember=useCallback((o:Options)=>{setPrefs(o);void preferences.current?.update(o)},[])
+ const remember=useCallback((o:Options)=>{
+  setPrefs(o)
+  if(preferences.current)void preferences.current.update(o)
+  else save('visitor.motion',o.motion?'1':'0')
+ },[])
  const sortHand=useCallback(()=>remember({...prefs,sorted:!prefs.sorted}),[prefs,remember])
  const [volume,setVolume]=useState(savedVolume)
  const [speedPending,setSpeedPending]=useState(false)
@@ -103,13 +138,16 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[sending,setSending]=useState<Command|null>(null)
  const pendingAction=sending?.action??''
  const [seatChoice,setSeatChoice]=useState<{join:Command;recover:boolean;nameTaken:boolean}>()
+ const [unlocks,setUnlocks]=useState<string[]>([])
  const [celebrate,setCelebrate]=useState(false)
  const [awake,setAwake]=useState(()=>read('awake')!=='0')
  const busy=!!pendingAction
  const [teamSession,setTeamSession]=useState(0)
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
  const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
- const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
+ const [home,setHome]=useState<(ProfileFields&{initial:string;visitor?:boolean})|null>(null)
+ const activate=useRef<()=>Promise<void>>(undefined)
+ const submittedPup=useRef<number|undefined>(undefined)
  const identity=useRef<ProfileSession|null>(null),rooms=useRef<SavedRooms|null>(null)
  const playerId=useRef(''),current=useRef<ReceivedView|null>(null),lock=useRef<symbol|null>(null),actions=useRef(0)
  const readRoom=useCallback(()=>current.current,[])
@@ -248,10 +286,11 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     setTemporary(v.phase!=='end'&&!rooms.current?.persisted(v.code))
    }
    if(v.phase!==prev?.phase||v.match!==prev?.match){
+    setUnlocks([])
     setCelebrate(!claim&&!document.hidden&&v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match)
    }
    if(v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match){
-    totals.current=finishRound(playerId.current,totals.current,v)
+    totals.current=finishRound(playerId.current,totals.current,v,(before,after)=>setUnlocks(newlyEarned(before,after)))
     setStats(totals.current)
    }
    if(!v.spectator&&v.leaseEpoch&&claim){
@@ -308,7 +347,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     leaseEpoch:claim?('leaseEpoch' in cmd?cmd.leaseEpoch:undefined):room?.leaseEpoch}:{}
    const code='code' in cmd?cmd.code:undefined
    const session=(claim||action==='view')&&code&&!pickup?rooms.current?.credentials(code):undefined
-   const body=JSON.stringify({...session,...cmd,...lease,ordered:claim||undefined,reclaim:claim||action==='view'||undefined,playerId:playerId.current})
+   // Availability needs a valid request ID, but no persistent guest or draft.
+   const guest=playerId.current||(action==='pups'?crypto.randomUUID():'')
+   if(!guest)throw Error('No guest session')
+   const body=JSON.stringify({...session,...cmd,...lease,ordered:claim||undefined,reclaim:claim||action==='view'||undefined,playerId:guest})
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
@@ -393,11 +435,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch)
   if(c.action==='choose'&&c.v==='pass')audio.effect('pass')
   try{
-   if(!prev){
-    const profile=identity.current!
-    // Bookmark and browser autofill drafts can reach submit without a keystroke.
-    if((c.action==='create'||c.action==='join')&&!profile.latest().nickname)profile.edit({nickname:c.name})
-    void profile.flush()
+   if(!prev&&!identity.current){
+    if(!claim)return
+    await activate.current?.()
+    if(expired()||!identity.current)return
    }
    // Bind the tap to the decision the user saw, even if a bot-only
    // render is waiting for the next animation frame.
@@ -409,7 +450,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     c={...c,...rooms.current?.reclaim(mirror,fresh.rooms)}
    }
    const actionSeq=numbered?++actions.current:undefined
-   const match=['play','draw','choose','blind','bark'].includes(c.action)?prev?.match:undefined
+   const match=['play','draw','choose','blind','bark','rage'].includes(c.action)?prev?.match:undefined
    const data=await request({code:prev?.code,step,match,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,actionSeq})
    if(expired())return
    if(data.actionSeq!==undefined&&data.actionSeq!==actionSeq)throw new InvalidSnapshot()
@@ -436,9 +477,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      if((current.current?.version??0)>(data.version??0))return
      throw new InvalidSnapshot()
     }
+    if(c.action==='create'||c.action==='join'){
+     const profile=identity.current!
+     profile.edit({nickname:c.name,avatarId:submittedPup.current})
+     void profile.flush()
+    }
     if(c.hostKey)setSeatChoice(undefined)
     if(speed&&(data.botTier??0)===c.botTier)setError('Bot speed didn’t change. Try again.')
-    if(speed||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
+    if(speed||data.botTier&&['draw','play','choose','rage','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
    return true
@@ -524,8 +570,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    window.addEventListener('offline',network)
    window.addEventListener('online',network)
    const showSafariKey=safariRecoveryHint(navigator.userAgent)
-   const start=async({profile,persistent,recovered,known}:Awaited<ReturnType<typeof openProfile>>)=>{
+   const start=async({profile,persistent,recovered,known}:Awaited<ReturnType<typeof openProfile>>,entering=false)=>{
     if(!live)return
+    startDiagnostics()
     setSafariBackup(showSafariKey)
     tab.current||=crypto.randomUUID()
     playerId.current=profile.playerId
@@ -535,13 +582,13 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     const cache=rooms.current=new SavedRooms(profile.playerId)
     const code=roomLink(location.search,location.hash)||(!location.search&&!location.hash?cache.active():'')
     const watching=new URLSearchParams(location.search).get('watch')==='1'
-    const initial=code&&(!cache.dismissed(code)||watching)?code:''
+    const initial=!entering&&code&&(!cache.dismissed(code)||watching)?code:''
     // A dismissed invite may still be watched. Never reclaim it implicitly.
     const homeFields=({nickname,avatarId}:PlayerProfile)=>({
      nickname:code?nickname:nicknameDraft(nickname,location.hash),avatarId,initial:code
     })
     const localHome=homeFields(profile)
-    setHome(localHome)
+    setHome(previous=>entering&&previous?{...previous,visitor:false}:localHome)
     if(initial)setResume(true)
     window.addEventListener('pagehide',session.flush)
     window.addEventListener('online',session.flush)
@@ -549,6 +596,18 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      if(live)syncStats(s)
     }).catch(()=>{})
     preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
+    if(entering){
+     // Carry over only choices explicitly saved before the first room.
+     for(const [from,to] of [['visitor.cards',store.animationKeys.cards],['visitor.ui',store.animationKeys.ui],['favoritePup.','favoritePup.'+profile.playerId]]){
+      const value=read(from)
+      if(value&&save(to,value))remove(from)
+     }
+     const motion=read('visitor.motion')
+     if(motion){
+      void store.update({...store.value,motion:motion==='1'})
+      remove('visitor.motion')
+     }
+    }
     setPrefs(store.value)
     setAnimations(store.animations)
     window.addEventListener('online',store.flush)
@@ -562,6 +621,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
       if(v&&!v.spectator&&data?.code===v.code&&Number.isSafeInteger(data.epoch)&&data.epoch>(v.leaseEpoch??0))supersede()
      }
     }catch{} // Private webviews can disable both storage events and channels.
+    if(!known&&!initial)return
     // Fill untouched fields in the open form as each background read finishes.
     const settings=store
     const loadSettings=settings.sync().then(()=>{
@@ -626,11 +686,18 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     stopWake=()=>{unbind();window.removeEventListener('ep-cancel-resume',cancel)}
     void reconnect()
    }
-   const local=openProfile(SavedRooms.activePlayer)
-   if(local instanceof Promise)void local.then(start)
-   else void start(local)
+   const local=restoreProfile(SavedRooms.activePlayer)
+   if(local)void start(local)
+   else{
+    const initial=roomLink(location.search,location.hash)
+    activate.current=async()=>start(await openProfile(SavedRooms.activePlayer),true)
+    queueMicrotask(()=>{
+     if(live)setHome({nickname:initial?'':nicknameDraft('',location.hash),avatarId:0,initial,visitor:true})
+    })
+   }
    return()=>{
     live=false
+    activate.current=undefined
     window.removeEventListener('load',ready)
     try{navigator.serviceWorker?.removeEventListener('message',updated)}catch{}
     clearTimeout(retryTimer)
@@ -654,7 +721,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     }
    }
  },[audio,request,reset,shownext,supersede,leaseKey,stopReads,syncStats])
- const hasHome=!!home
+ const hasGuest=!!home&&!home.visitor
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
  const puppy=useRef<HTMLDivElement>(null)
@@ -720,7 +787,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   }
  },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated,table])
  useEffect(()=>{
-   if(!hasHome)return
+   if(!hasGuest)return
    const cache=rooms.current!
    const changed=(e:StorageEvent)=>{
     if(e.key==='ep.'+sharedProfileKey(playerId.current)&&e.newValue==='1')setSafariBackup(false)
@@ -750,9 +817,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    }
    window.addEventListener('storage',changed)
    return()=>window.removeEventListener('storage',changed)
- },[hasHome,leaseKey,lost,reset,supersede,audio,request])
+ },[hasGuest,leaseKey,lost,reset,supersede,audio,request])
  useEffect(()=>{
-   if(!onHome)return
+   if(!onHome||!hasGuest)return
    const cache=rooms.current!
    let live=true,hidden=document.hidden,version=0,loading:AbortController|undefined
    let timer:ReturnType<typeof setTimeout>
@@ -788,7 +855,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     window.removeEventListener('pagehide',hide)
     window.removeEventListener('pageshow',restored)
    }
- },[onHome,refresh,request])
+ },[onHome,hasGuest,refresh,request])
  useLayoutEffect(()=>{
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
@@ -1004,12 +1071,12 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  },[roomCode,r?.spectator,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
  const statsView=modal==='stats'||modal==='review'?modal:r?.phase==='end'&&!r.spectator?'end':''
  useEffect(()=>{
-  if(!statsView)return
+  if(!statsView||!hasGuest)return
   let current=true
   const ctl=new AbortController()
   request<Stats>({action:'stats'},ctl).then(s=>{if(current)syncStats(s)}).catch(()=>{if(current)setFail(true)})
   return ()=>{current=false;ctl.abort();setFail(false)}
- },[statsView,r?.match,request,syncStats])
+ },[statsView,hasGuest,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
  const report=useCallback((match:string,ctl:AbortController)=>request<Recent>({action:'report',match},ctl),[request])
@@ -1051,7 +1118,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   if(playing&&navigator.wakeLock)return keepAwake(navigator.wakeLock)
  },[playing,r?.match])
  const unavailable=busy||blocked
- const notice=disconnected?'Offline. Waiting for a connection…':r&&!exhausted?(offline||waking?'Reconnecting…':error||serverNotice):''
+ const notice=disconnected||r&&!exhausted&&(offline||waking)?<ConnectionNotice offline={disconnected}/>:r&&!exhausted?error||serverNotice:''
  const historyOpen=['history','breakdown','discard'].includes(modal)
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
  if(outdated)return <main><section className="paper finish">
@@ -1087,17 +1154,17 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    {(temporary||safariBackup)&&r?.phase==='lobby'&&<RecoveryShortcut r={r} busy={unavailable}/>}
   </Header>}
   {refreshing?<span className="handAssist" role="status">Refreshing game…</span>:
-   !r?home&&!resume?<Landing key={home.initial} preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+   !r?home&&!resume?<Landing key={home.initial} preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} visitor={home.visitor} submitPup={pup=>{submittedPup.current=pup}} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p>{prefs.tips&&<LoadingTips motion={uiMotion}/>}</div>:
     !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
     !r.spectator&&r.phase==='lobby'?<Lobby r={r} temporary={temporary} readRoom={readRoom} send={send} busy={unavailable}
       savingBots={!blocked&&(pendingAction==='bot'||pendingAction==='kick')} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
-    !table?<div className="connecting" role="status">{tableFailed?
-     <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>{setTableFailed(false);tryLoad(n=>n+1)}}>Retry</button></>:
-     <p>Loading table…</p>}</div>:
+    !table?<div className="connecting">{tableFailed?
+     <><p role="status">Couldn’t load the table.</p><button className="big gold" onClick={()=>{setTableFailed(false);tryLoad(n=>n+1)}}>Retry</button></>:
+     <><p role="status">Loading table…</p>{prefs.tips&&<LoadingTips motion={uiMotion}/>}</>}</div>:
     r.spectator?<table.Spectator r={r} send={send} busy={unavailable} home={()=>reset()}/>:
-    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='end'?<table.Winner unlocks={unlocks} celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
-  {!r&&modal==='about'&&<About close={close} erase={erase}/>}
+  {!r&&modal==='about'&&<About close={close} erase={erase} visitor={!hasGuest}/>}
   {!r&&seatChoice&&<LobbySeatChoice {...seatChoice} send={send} busy={unavailable} close={()=>setSeatChoice(undefined)}/>}
   {modal&&modal!=='about'&&<Modal title={titles[modal]} close={close} wide={modal==='help'} collapseTitle={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
@@ -1105,12 +1172,12 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     setMotion={motion=>remember({...prefs,motion})}
     animations={animations} setAnimation={(kind,on)=>{
      const store=preferences.current
-     if(store)save(store.animationKeys[kind],on?'1':'0')
+     save(store?store.animationKeys[kind]:'visitor.'+kind,on?'1':'0')
      setAnimations(previous=>({...previous,[kind]:on}))
     }}
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
    {modal==='help'&&<Help r={r}/>}
-   {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
+   {modal==='stats'&&<>{hasGuest?<StatsPanel s={stats} fail={fail}/>:<p>Finish a round to see your stats here.</p>}{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
    {modal==='review'&&(stats?<Suspense fallback={<p>Loading rounds…</p>}><Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
      syncStats(data)

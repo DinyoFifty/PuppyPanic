@@ -13,7 +13,7 @@ try{
   const name=basename(path,'.mp4')
   const mark=loopStarts['cards/'+name+'.webp']
   const rate=Number(execFileSync('ffprobe',['-v','error','-select_streams','v:0',
-   '-show_entries','stream=bit_rate','-of','csv=p=0',path]))
+   '-show_entries','stream=bit_rate','-of','default=noprint_wrappers=1:nokey=1',path]))
   for(const pass of ['1','2']){
    execFileSync('ffmpeg',['-v','error','-nostdin','-y','-i',path,'-vf','scale=250:350:flags=lanczos',
     '-an','-c:v','libx264','-threads','1','-b:v',String(Math.floor(rate*.78)),'-profile:v','high',

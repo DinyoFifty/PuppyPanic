@@ -14,6 +14,23 @@ function deal({give,r},mods,i=0){
  return {slots:mods.map((_,j)=>j+1).reverse().concat(0),boost:mods[0]===god||undefined}
 }
 
+test('Final Twins triples name one Defuse face and can steal either physical save after reload',()=>{
+ for(const save of ['defuse','zombie']){
+  const {show,give,play,choose,id,reload}=game(3,true,false,false,true)
+  give(0,'twins',save,'skip')
+  give(2,'dog6','dog6','dog6')
+  play(0,[0],id(1))
+  play(0,[show(0).hand.findIndex(c=>c.k==='skip')])
+  play(2,[0,1,2],show(0).teams[0].activeMember)
+  reload()
+  const opts=show(2).prompt.options.filter(o=>o.label==='Defuse')
+  assert.equal(opts.length,1)
+  choose(2,opts[0].v)
+  assert.equal(show(2).hand[0].k,save)
+  reload()
+ }
+})
+
 test('Every physical Twins stack spends all sources, even when selecting fewer teammates',()=>{
  for(const mods of [[],[plus],[god],[plus,plus],[plus,god],max]){
   const sizes=Array.from({length:mods.length+1},(_,i)=>i+2)

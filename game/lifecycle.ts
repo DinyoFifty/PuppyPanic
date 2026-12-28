@@ -14,7 +14,7 @@ export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
  console.info('room',JSON.stringify({event,at:now}))
 }
-const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
+const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild offer takeOffer dilemma discardTwo suffer'.split(' '))
 const registered=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
 const beforeTwins=(k:string)=>k!=='twins'&&registered(k)
 // A newer deal may be stored while a build with Twins disabled is running.
@@ -119,7 +119,20 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
    (!r.teams&&(r.deckVersion??0)<13||j.seq.length>0&&j.seq.every((k,i)=>k===r.deck[i]))
   case 'wild':return !!j.ids
   case 'request':case 'deal':case 'duel':return !!j.to
+  case 'suffer':return r.packs.includes('rage')
+  case 'offer':case 'dilemma':case 'discardTwo':{
+   const source=players.find(p=>p.id===j.who)
+   return r.packs.includes('rage')&&!!source&&source.hand.length>=(j.type==='offer'?1:2)&&
+    (j.type==='discardTwo'||!!j.to&&j.to!==j.who)
+  }
+  case 'takeOffer':{
+   const target=players.find(p=>p.id===j.to)
+   return r.packs.includes('rage')&&!!target&&j.to!==j.who&&!!j.ids&&j.ids.length>0&&
+    j.ids.length===Math.min(2,target.hand.length)&&new Set(j.ids).size===j.ids.length&&
+    j.ids.every(id=>Number.isSafeInteger(Number(id))&&String(Number(id))===id&&!!target.hand[Number(id)])
+  }
   case 'steal':{
+   if(j.v==='rage'&&(j.to!==r.rageHolder||j.who===j.to))return false
    const target=players.find(p=>p.id===j.to)
    if(!target||!j.ids)return false
    // Legacy offers could contain a subset of the target's hand.
@@ -131,7 +144,7 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
   }
   case 'give':return !!j.k&&(j.k!=='feed'&&j.k!=='favor'||!!j.to&&j.to!==j.who)
   case 'insert':return j.k==='up'||j.k==='boom'||j.k==='bark'||j.k==='implode'
-  case 'danger':return j.k==='boom'||j.k==='bark'||j.k==='devil'
+  case 'danger':return j.k==='boom'||j.k==='bark'||j.k==='devil'||j.k==='trap'&&r.packs.includes('rage')
   default:return true
  }
 }
@@ -278,6 +291,8 @@ function assertState(r:Room,code:string){
  if(!validStructure(r,code))invariantFailure('snapshot')
  if(!count(r.debt))invariantFailure('attack')
  const owners=entities(r)
+ if(r.phase==='play'&&r.packs.includes('rage')?!owners.some(p=>p.id===r.rageHolder&&!p.dead):r.rageHolder!==undefined)
+  invariantFailure('snapshot')
  if(r.watchedBooms!==undefined){
   if(r.phase!=='play'||!r.watchedBooms||typeof r.watchedBooms!=='object'||Array.isArray(r.watchedBooms))invariantFailure('snapshot')
   for(const [who,positions] of Object.entries(r.watchedBooms)){
@@ -305,7 +320,7 @@ function assertState(r:Room,code:string){
     p.outTurn!==undefined&&(!p.dead||!count(p.outTurn))||
     typeof p.dead!=='boolean'||[p.cursed,p.curseUntilDraw,p.barking].some(b=>b!==undefined&&typeof b!=='boolean')||
     p.curseUntilDraw&&!p.cursed||p.cursed&&!r.curse||!p.dead&&p.cause!=null||
-    p.cause!=null&&!['boom','up','devil','bark'].includes(p.cause)||
+    p.cause!=null&&!['boom','up','devil','bark','trap'].includes(p.cause)||
     p.dead&&!r.revive&&p.hand.length||!p.dead&&p.hand.filter(c=>c.k==='boom').length>Number(p.hand.some(c=>c.k==='streak'))||
     p.hand.some(c=>!registered(c.k)||c.mark!==undefined&&typeof c.mark!=='boolean')||
     p.claim&&(p.dead||!owners.some(q=>q.id===p.claim!.by&&!q.dead)))
@@ -359,7 +374,7 @@ function validStructure(r:Room,code:string){
    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout)))||!r.packs.every(p=>packList.includes(p))||
    !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
    ![r.log,r.earlierLog??[]].every(list=>Array.isArray(list)&&list.every(n=>typeof n.text==='string'&&
-    (!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil))))||
+    (n.actor===undefined||typeof n.actor==='string')&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil))))||
    (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
    (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
    (r.steals&&!r.steals.every(s=>card(s.card)))||

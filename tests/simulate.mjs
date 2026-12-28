@@ -9,9 +9,10 @@ import {seeded} from './simulation-tools.mjs'
 function sum(v){return Object.values(v).reduce((x,y)=>x+y,0)}
 for(let n=2;n<=10;n++){
  const c=counts(packList,n)
- console.log(n,c.nope,c.feral,c.dog4+(c.dog5||0)+(c.dog6||0)+(c.dog7||0)||8,sum(c))
- assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
+ console.log(n,c.nope,c.feral,(c.dog4||0)+(c.dog5||0)+(c.dog6||0)+(c.dog7||0),sum(c))
+ assert.equal(c.nope,[0,0,3,4,6,6,7,9,10,11,12][n])
 }
+const rage=process.argv.includes('--rage')
 const extras=process.argv.includes('--extras')
 const curse=process.argv.includes('--curse')
 const checkSaves=process.argv.includes('--snapshots')
@@ -30,13 +31,14 @@ for(let seed=first;seed<first+limit;seed++)await seeded(seed,()=>{
   validateGameState(r)
  }
  for(let j=1;j<n;j++)act('bot')
- for(let i=1;i<packList.length;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
+ for(let i=1;i<packList.length;i++)if(packList[i]==='rage'?rage:config&(1<<i-1))act('pack',{pack:packList[i]})
  if(!z)act('revive')
  if(config&16)act('quick')
  if(config&32)act('full')
  if(curse)act('curse')
  if(extras)act('extraPuppies',{v:'on',step:r.step})
  act('start')
+ assert.equal(!!r.rageHolder,rage)
  const baseline=inventory(r)
  assert.equal(baseline.twins??0,!extras||n<3?0:n<6?1:n<9?2:3)
  const pool=counts(r.packs,n,r.full,!!z,false,curse,undefined,r.extraPuppies)

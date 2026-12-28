@@ -332,7 +332,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // A monotonically increasing action number belongs to one seat lease.
    // Check after ownership, on every CAS retry, before timers or side effects.
    const numbered=c.actionSeq!=null
-   const decision=['play','draw','choose','blind','bark'].includes(c.action)
+   const decision=['play','draw','choose','blind','bark','rage'].includes(c.action)
    const mutating=!claiming&&!['view','disconnect','forget'].includes(c.action)
    if(member&&peer?.tab&&(decision||peer.ordered&&mutating||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','arrange','preview'].includes(c.action))){
     check(numbered,'Missing action number.')

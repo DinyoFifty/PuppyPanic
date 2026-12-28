@@ -155,6 +155,14 @@ export function clearGuestData(id:string){
  return clean
 }
 
+// Merely visiting Home must never allocate a guest. A saved seat can still
+// restore its owner if the browser lost just the profile pointer.
+export function restoreProfile(recoverSeat:()=>string|undefined){
+ if(validPlayerId(read('guest'))||backup())return loadProfile()
+ const id=recoverSeat()
+ if(validPlayerId(id))return loadProfile(()=>id)
+}
+
 // Returning browsers read synchronously. Serialize only first-time ID creation.
 export function openProfile(recoverSeat?:()=>string|undefined){
  if(validPlayerId(read('guest'))||backup())return loadProfile()

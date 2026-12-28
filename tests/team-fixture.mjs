@@ -58,8 +58,9 @@ function lobby(n,bots=false){
 
 // Deal a real round, then redistribute the same physical copies for a
 // deterministic scenario. Leave the hazard count and deck version intact.
-function game(n,revive=true,bark=false,curse=false){
+function game(n,revive=true,bark=false,curse=false,rage=false){
  const {r,act,show}=lobby(n)
+ if(rage)act(0,'pack',{pack:'rage'})
  if(!bark)act(0,'pack',{pack:'bark'}) // No hidden Tower stash in the default fixtures.
  if(!revive)act(0,'revive')
  if(curse)act(0,'curse')

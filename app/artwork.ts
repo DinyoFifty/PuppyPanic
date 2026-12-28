@@ -2,6 +2,7 @@ import { type Key, label } from '../game/model.ts'
 
 // The same key is used for hand art, the draw/discard piles and every choice.
 export const inks: Record<Key,string> = {
+  trap:'#e9aa16',suffer:'#178ba6',revealSteal:'#853895',badDecision:'#007351',
   twins:'#bd2226',
   reverse2:'#e82079',takeOver:'#13bea9',archaeology:'#9b6238',flip4:'#2a68de',hipBat:'#265a95',plusPlus:'#3939ab',
   attack:'#f57632', self:'#fca11f', haunt:'#a959d3', skip:'#32acd5', super:'#437ae0',
@@ -15,6 +16,7 @@ export const inks: Record<Key,string> = {
   heck:'#ff7a31',take:'#9752dc',bark:'#fa633a',tower:'#677ce0',personal:'#fd942c',share:'#18bcac',alterNow:'#0babe5',potluck:'#e45989'
 }
 const lines:Partial<Record<Key,string>>={
+  trap:'Booby Trap\nPuppy',suffer:'Shared\nSuffering',revealSteal:'Reveal\n& Steal',badDecision:'Bad\nDecision',
   takeOver:'I’ll Take It\nFrom Here',archaeology:'Amateur\nArchaeology',
   haunt:'Attack of\nthe Dead',feed:'Feed\nthe Dead',
   see:'See the\nFuture', see5:'See the\nFuture',
@@ -29,15 +31,17 @@ export const backArt={deck:'backs/deck.webp',duel:special,god:special,devil:spec
 export type BackKind=keyof typeof backArt
 
 export const explosions=['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'] as const
+export const sufferingPrints=['cards/suffer.webp','cards/suffer-party.webp'] as const
 // Pick a shared edition for this match, without tracking any hidden physical card.
-export function explosionEdition(match:string){
+export function printEdition(match:string){
  let seed=0
  for(const c of match)seed=(seed*31+c.charCodeAt(0))>>>0
- return seed%explosions.length
+ return seed%(explosions.length*sufferingPrints.length)
 }
 
 export function faceArt(k:Key,revive=true,edition=0){
  if(k==='boom')return explosions[edition%explosions.length]
+ if(k==='suffer')return sufferingPrints[edition%sufferingPrints.length]
  if(k==='up')k='implode'
  if(k==='zombie'&&!revive)k='defuse'
  return 'cards/'+k+'.webp'
@@ -48,7 +52,7 @@ export function faceArt(k:Key,revive=true,edition=0){
 // exact same grid, with duplicated edges for fractional Safari zoom levels.
 export function printGrid(){
  const files=[...new Set([...(Object.keys(inks) as Key[]).map(k=>faceArt(k)),
-  ...explosions,...Object.values(backArt),'setup/extra-puppies.webp'])]
+  ...explosions,...sufferingPrints,...Object.values(backArt),'setup/extra-puppies.webp'])]
  const w=130,h=182,pad=2,cols=8
  const cellW=w+2*pad,cellH=h+2*pad,width=cols*cellW,height=Math.ceil(files.length/cols)*cellH
  const cells=files.map((file,i)=>{

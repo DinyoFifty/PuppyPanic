@@ -6,11 +6,11 @@ import {register,tsImport} from 'tsx/esm/api'
 import {apply,createRoom,view} from '../game/engine.ts'
 import {botQueue,previewBots} from '../app/lobby-bots.ts'
 import {deckPreview,previewSetup,switchQueue} from '../app/setup.ts'
-import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
+import {cards,label,packList,defaultPacks,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
 
 // The board and test provider must share the same React context.
 const modules=register({namespace:'board-ui'})
-const {Board,Reveals,pileRow,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
+const {Board,Reveals,pileRow,HistoryPanel,ReactionTray,Spectator,Winner,discardContent,nopeStroke}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
 const {landCard}=await modules.import('../app/effects.tsx',import.meta.url)
 await modules.unregister()
@@ -20,7 +20,7 @@ const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
  {...human,id:'b',name:'Bean',dog:11,bot:true,dead:false,count:6}]
 const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me',players:[human,...bots],
- packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
+ packs:defaultPacks,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
 test('The pile edges track public counts even as a card returns to the deck',()=>{
@@ -77,7 +77,17 @@ test('A public card flies on its own painted layer once, with bounded fallback a
  })
  const ready=()=>node.dispatchEvent(new Event('cardpainted'))
  const done=()=>{finished++}
+ const tucks=[]
+ node.previousElementSibling={
+  classList:{contains:k=>k==='underDiscard'},querySelector:()=>null,
+  animate(frames,options){
+   const tuck={frames,options,cancel(){this.cancelled=true}}
+   tucks.push(tuck)
+   return tuck
+  }
+ }
  const release=landCard(node,'hand',false,done)
+ assert.equal(tucks.length,0)
  assert.equal(flights.length,0)
  ready()
  ready()
@@ -90,6 +100,9 @@ test('A public card flies on its own painted layer once, with bounded fallback a
  release()
  assert.equal(finished,1)
  assert(flights[0].cancelled)
+ assert.equal(tucks.length,1)
+ assert.equal(tucks[0].options.duration,flights[0].options.duration)
+ assert(tucks[0].cancelled)
  const stale=landCard(node,'a',false,done)
  stale()
  ready()
@@ -100,6 +113,7 @@ test('A public card flies on its own painted layer once, with bounded fallback a
  ready()
  assert.equal(flights.length,2)
  assert.equal(flights[1].options.duration,120)
+ assert.equal(tucks.length,1,'rapid bot turns skip the extra layer animation')
  document.dispatchEvent(new Event('visibilitychange'))
  assert.equal(finished,2)
  slow()
@@ -230,6 +244,48 @@ test('Spectators see public piles and holder badges without a hand',()=>{
  assert.doesNotMatch(html,/data-card-id|cards\/god\.webp/)
  assert.match(render(Spectator,{r:{...r,up:true}}),/cards\/implode\.webp.*Face up/)
 })
+test('Long hands use compact rows without dropping a card or exposing cursed faces',()=>{
+ for(const [count,size] of [[8,undefined],[11,'compact'],[16,'dense']]){
+  const hand=Array.from({length:count},(_,i)=>({id:'card-'+i,k:'skip'}))
+  const html=board({players:[{...human,count,dead:false},...bots],hand,legal:hand.map(()=>true)})
+  assert.equal(html.match(/data-size="(compact|dense)"/)?.[1],size)
+  assert.equal(html.match(/data-card-id="card-/g)?.length,count)
+ }
+ const blind=board({players:[{...human,count:16,cursed:true,dead:false},...bots]})
+ assert.doesNotMatch(blind,/data-size="dense"|data-card-id=/)
+})
+test('Watching shows a turn strip and just the last three public moves with avatar credit',()=>{
+ const log=[4,3,2,1].map(seq=>({actor:'a',seq,key:'skip',text:'Played '+seq}))
+ const html=render(Spectator,{r:{...table,spectator:true,me:'',log}})
+ assert.match(html,/turnStrip.*Scout.*Bean/)
+ assert.match(html,/moveAvatar.*pup.*Played 4.*Played 3.*Played 2/)
+ assert.doesNotMatch(html,/Played 1|data-card-id/)
+})
+test('Podium follows placements, and achievements only count crossed tiers',async()=>{
+ const {newlyEarned}=await tsImport('../app/achievements.tsx',import.meta.url)
+ const before={games:9,wins:2,tricks:9,deaths:2,saves:1,draws:5}
+ const after={...before,games:10,tricks:12}
+ const unlocks=newlyEarned(before,after)
+ assert.equal(unlocks.length,2)
+ assert.deepEqual(newlyEarned(after,after),[])
+ const players=table.players.map((p,i)=>({...p,placement:3-i}))
+ const html=render(Winner,{r:{...table,phase:'end',players,winner:'b',round:1},unlocks})
+ assert.match(html,/class="podium".*Bean.*#1.*Scout.*#2.*Luna.*#3/)
+ assert.match(html,/Rematch setup.*Achievements unlocked.*Part of the pack.*Trick master/)
+})
+test('Rage prints share the condensed title in motion and still views, including both Suffering editions',()=>{
+ const editions=new Set()
+ for(const motion of [false,true])for(const match of ['a','b']){
+  for(const k of Object.keys(cards)){
+   const html=render(CardSet,{match,motion,children:createElement(CardArt,{k})})
+   const expected=['trap','suffer','badDecision','revealSteal','reverse2'].includes(k)
+   assert.equal(html.match(/data-print-title="([^"]+)"/)?.[1],expected?k:undefined,k)
+   if(k==='suffer')editions.add(html.match(/cards\/(suffer[^.]*)\.webp/)[1])
+  }
+ }
+ assert.deepEqual(editions,new Set(['suffer','suffer-party']))
+})
+
 test('The current rules select Defuse artwork even for nested thumbnails',()=>{
  for(const revive of [true,false]){
   const html=render(CardSet,{revive,children:createElement(CardArt,{k:'zombie'})})
@@ -528,6 +584,13 @@ test('Another Clairvoyance keeps the watch sheet open and only the current Nope 
  assert.doesNotMatch(board({now,receivedAt:now,prompt:watch}),/aria-label="Play Clairvoyance" disabled/)
  assert.doesNotMatch(board({now,receivedAt:now,pending,prompt:null}),/Watch the placement/)
 })
+test('Nope border drains a single dash to zero, including after a resize or late wake',()=>{
+ for(const length of [360,540,1260]){
+  const remaining=[6500,6000,4500,3000,1500,0,-100]
+  assert.deepEqual(remaining.map(ms=>nopeStroke(length,ms,6000)),
+   [1,1,.75,.5,.25,0,0].map(fraction=>length*fraction+' 1000%'))
+ }
+})
 test('Reading game history keeps one Nope dock and the original auto-pass deadline',()=>{
  const now=Date.now(),until=now+10000
  const pending={who:'a',name:'Skip',cards:['skip'],n:0,until}
@@ -542,6 +605,9 @@ test('Reading game history keeps one Nope dock and the original auto-pass deadli
  for(const html of [live,history]){
   assert.equal(html.match(/class="reactionTray"/g)?.length,1)
   const dock=html.split('class="reactionTray"')[1]
+  assert.equal(dock.match(/class="nopeRing"/g)?.length,1)
+  assert.match(dock,/class="nopeRing"[^>]*><rect [^>]*visibility="hidden"/)
+  assert.doesNotMatch(dock,/non-scaling-stroke|stroke-dashoffset/)
   assert.match(dock,/0:04/)
   assert.match(dock,/cards\/nope\.webp.*>Nope</)
   assert.doesNotMatch(dock.split('data-cue="pass"')[1].split('</button>')[0],/<img/)
@@ -855,11 +921,25 @@ test('Home keeps both animation choices in order and disables only the children 
  }
 })
 
+test('Card selection progress follows the active draft without naming private cards or prompting observers',()=>{
+ const prompt={kind:'offer',title:'Reveal & Steal',desc:'Choose cards.',until:500,select:2,
+  options:[{v:'0',label:'Skip',card:'skip'},{v:'1',label:'Favor',card:'favor'}]}
+ for(const [v,step] of [['',1],['0',2],['0,1',3]]){
+  const html=board({prompt:{...prompt,draft:{revision:1,v}}})
+  const steps=html.split('class="choiceSteps"')[1].split('</div>')[0]
+  assert(steps.includes('Step '+step+' of 3'))
+  assert.doesNotMatch(steps,/Skip|Favor/)
+ }
+ assert.doesNotMatch(board({prompt:{...prompt,readOnly:true}}),/choiceSteps/)
+ assert.doesNotMatch(board({prompt:{...prompt,kind:'steal',select:undefined,options:[{v:'0',label:'Card 1'}]}}),/choiceSteps/)
+})
+
 test('Turning off card movement omits flights but keeps the public discard and hidden deck',()=>{
  const r={...table,top:'zombie',cues:[{seq:1,from:'pile',to:'me'}]}
  for(const cardMotion of [false,true])for(const uiMotion of [false,true]){
   const html=render(Board,{r,cardMotion,uiMotion})
   assert.equal(html.includes('class="flights"'),cardMotion)
+  assert.equal(html.includes('class="saveBurst"'),cardMotion)
   assert.equal(html.includes('class="arrive"'),cardMotion)
   assert(html.includes('cards/zombie.webp')&&html.includes('backs/deck.webp'))
  }
@@ -1091,18 +1171,28 @@ test('Expansion and More settings switches share save, offline and non-host guar
  for(const [busy,savingSetup,me] of [[false,false,'me'],[true,true,'me'],[true,false,'me'],[false,false,'a']]){
   const html=render(Lobby,{r:{...table,me,phase:'lobby',combos:true,quick:true,meter:true,curse:true,full:true},busy,savingSetup})
   const buttons=html.match(/<button [^>]*role="switch"[^>]*>/g)
-  assert.equal(buttons.length,12)
-  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt','Extra Puppies']){
+  assert.equal(buttons.length,13)
+  assert.match(html,/<button class="pill" aria-label="Expansion gallery">/)
+  assert.doesNotMatch(html,/class="packFan"/)
+  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt','Extra Puppies','Rage Puppies']){
    assert(buttons.some(button=>button.includes('aria-label="'+name+'"')))
   }
   for(const button of buttons){
-   assert.equal(button.includes('aria-checked="true"'),!button.includes('aria-label="Extra Puppies"'))
+   assert.equal(button.includes('aria-checked="true"'),!/aria-label="(Extra Puppies|Rage Puppies)"/.test(button))
    assert.equal(button.includes('aria-disabled="true"'),busy||me!=='me')
    assert.equal(button.includes(' disabled'),!savingSetup&&(busy||me!=='me'))
   }
  }
 })
 
+test('The lobby identifies the current seat, host, bots and copy action',()=>{
+ const html=render(Lobby,{r:{...table,phase:'lobby',code:'ABCDEF2'}})
+ assert.match(html,/aria-label="Copy room code ABCDEF2"/)
+ assert.match(html,/role="status">Private room code/)
+ assert.equal(html.match(/data-self="true"/g)?.length,1)
+ assert.match(html,/aria-label="Host"/)
+ assert.equal(html.match(/aria-label="Bot"/g)?.length,bots.length)
+})
 test('Pup arrows and lobby card switches each select their own menu recording',async()=>{
  const {Landing}=await tsImport('../app/ui.tsx',import.meta.url)
  const {menuClips}=await import('../app/sounds.ts')
@@ -1113,13 +1203,24 @@ test('Pup arrows and lobby card switches each select their own menu recording',a
  }
  const r={...table,phase:'lobby',extraPuppies:{enabled:true,excluded:[]}}
  const keys=menu(render(Lobby,{r}))
- assert.deepEqual(keys,['revive','implode','streak','good','bark','curse','extraPuppies','all',
+ assert.deepEqual(keys,['revive','implode','streak','good','bark','rage','curse','extraPuppies','all',
   ...Object.keys(extraCards),'meter','combos','quick','untimed','full'])
- assert.deepEqual([...keys,...pups,'dice'].sort(),Object.keys(menuClips).sort())
+ assert.deepEqual([...new Set(keys),...pups,'dice'].sort(),Object.keys(menuClips).sort())
  let end=0
  for(const [start,length] of Object.values(menuClips)){
   assert(start>=end&&length>0)
   end=start+length
+ }
+})
+test('The base deck switch shows the selected mode and Rage keeps its own sound in both states',()=>{
+ for(const revive of [true,false]){
+  const r={...table,phase:'lobby',revive,packs:revive?packList:defaultPacks}
+  const html=render(Lobby,{r})
+  const mode=revive?'Zombie Puppies':'Regular Puppies'
+  assert(html.includes('aria-label="'+mode+'" aria-checked="'+revive+'"'))
+  assert(html.includes('<strong>'+mode+'</strong>'))
+  assert.match(html,/aria-label="Rage Puppies"[^>]*data-menu-sound="rage"/)
+  assert.match(html,/aria-label="Barking Puppies"[^>]*data-menu-sound="bark"/)
  }
 })
 test('Extra Puppies blocks conflicting switches without lighting them up',()=>{
@@ -1136,6 +1237,19 @@ test('Extra Puppies blocks conflicting switches without lighting them up',()=>{
  const sibling=row({...card,target:'hipBat'},card)
  assert.match(sibling,/aria-disabled="false"/)
  assert.doesNotMatch(sibling,/aria-busy|data-related/)
+})
+
+test('Rage deck guide counts every selected face once and compares with the same setup without Rage',()=>{
+ for(let n=2;n<=10;n++)for(const revive of [true,false]){
+  const r={...table,phase:'lobby',players:Array(n),packs:packList,revive,curse:true,extraPuppies:{enabled:true,excluded:[]}}
+  const pool=tableCounts(r,n),base=tableCounts({...r,packs:defaultPacks},n)
+  const html=render(DeckList,{r})
+  const rows=[...html.matchAll(/<details><summary>.*?<b>×(\d+)<\/b><\/summary><p class="fine">Without Rage · (\d+) cop(?:y|ies) · With Rage · (\d+)<\/p>/g)]
+  const keys=Object.keys(pool).filter(k=>pool[k]>0)
+  assert.deepEqual(rows.map(m=>m.slice(1).map(Number)),keys.map(k=>[pool[k],base[k]??0,pool[k]]))
+  assert.match(html,/sets of five/)
+  assert(html.includes(n>5?'Two regular Defuses':'One regular Defuse'))
+ }
 })
 
 test('Extra Puppies includes all seven cards in the guide and enables Twins at three seats including bots',()=>{

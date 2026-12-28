@@ -304,7 +304,7 @@ export function validView(v:View){
     v.layoutVersion!==undefined&&(v.spectator||!v.turnSeats||!count(v.layoutVersion)||!exactLayout(v.hand,v.layout))||
     !v.history.every(card)||!v.choices.every(card)||
     v.top!=null&&!card(v.top)||v.reactionUntil!=null&&!count(v.reactionUntil)||
-    !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.key==null||card(e.key))&&
+    !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.actor===undefined||rows.some(p=>p.id===e.actor))&&(e.key==null||card(e.key))&&
      (e.revealUntil==null||count(e.revealUntil))&&(!e.placement||card(e.key)&&count(e.placement.slot)&&
       count(e.placement.total)&&e.placement.slot>0&&e.placement.slot<=e.placement.total))||
     !v.steals.every(s=>s&&count(s.seq)&&count(s.turn)&&card(s.card))||

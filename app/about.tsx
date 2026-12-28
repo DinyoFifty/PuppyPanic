@@ -16,19 +16,34 @@ type Topic=typeof topics[number]['name']
 function Details({topic}:{topic:Topic}){
  switch(topic){
   case 'Privacy Policy':return <>
-   <h3>Your guest profile</h3>
-   <p>The game saves your nickname and pup as you edit them, even before you join. Use a nickname. Players and spectators can see it in your room.</p>
-   <p>Your browser keeps a guest key, settings, setups, stats and room access in local and tab storage. Older profiles may use a recovery cookie. The game removes it after migration to local storage.</p>
-   <h3>Online play</h3>
-   <p>Cloudflare hosts room state, guest profiles, preferences, results and optional card feedback. These let you reconnect, review rounds and keep your stats. Anyone with a room link or code can join an open lobby or watch a match.</p>
-   <p>When everyone disconnects, a running game closes after 2 minutes with a solo host or 30 seconds with multiple human seats. A saved, paused match lasts 24 hours, a lobby 2 hours and a finished round 48 hours. Profiles and results can outlast rooms. Use Delete My Data here to erase yours.</p>
-   <h3>Hosting and safety</h3>
-   <p>GitHub Pages hosts the site and logs IP addresses for security. The game uses hashed IP addresses to limit requests. Error reporting, when enabled, uses fixed event categories and build information. The game has no ads and does not sell player data.</p>
+   <p>Updated December 28, 2026 · Puppy Panic by DinyoFifty</p>
+   <h3>Before you play</h3>
+   <p>You can browse the home page and rules without creating a guest profile. Your nickname stays in the form until you submit it. Opening an invite or entering a complete room code checks which seats are available.</p>
+   <p>Your browser can save choices like sound, motion and a favorite pup. When you ask to create, join, watch or recover a room, the game uses a guest key to recognize this browser. When you return, it checks for saved games, preferences and stats.</p>
+   <h3>Who sees what</h3>
+   <p>GitHub Pages serves this site and logs IP addresses for security. Cloudflare runs the game server and stores guest profiles, settings, room activity, results and optional card feedback. These records let you play, reconnect and review rounds.</p>
+   <p>Players and spectators can see nicknames, pups and shared game activity. Others in your match can see card ratings without guest IDs. Anyone with a room code or link can watch a match or join an open lobby.</p>
+   <p>The game has no ads and does not sell player data. It uses hashed IP addresses and guest identifiers to limit abuse. If enabled, error reports use predefined events and build details and may appear in GitHub issues.</p>
+   <h3>Why we use data</h3>
+   <p>Where the GDPR applies, we use the data needed to provide the game and seat recovery you request under the Terms of Use. We rely on our legitimate interests in preventing abuse and keeping the game reliable for rate limits and error checks.</p>
+   <h3>How long data stays</h3>
+   <p>After everyone disconnects, a running game closes in 2 minutes for a solo host or 30 seconds for multiple human seats. An idle lobby lasts 2 hours, a saved pause 24 hours and a finished round 48 hours.</p>
+   <p>Guest profiles, preferences, results, stats and feedback have no automatic expiry. Your browser keeps keys, settings, setups and cached game data in local or tab storage until removed. Older profiles may use a recovery cookie until migration succeeds.</p>
+   <h3>Your choices</h3>
+   <p>Use My stats to review results. To erase your guest records and saved seats, choose Delete My Data in About &amp; Legal on the original browser before clearing site data. Clearing your browser alone can leave server records behind.</p>
+   <p>Other players keep their results. Shared history and hosting logs may remain. We keep a one-way hash of the retired guest key indefinitely to block old tabs from restoring deleted data.</p>
+   <p>Depending on where you live, you may have rights to access, correct, delete, restrict or transfer your data, object to processing or complain to your local data protection authority.</p>
+   <div className="creditLinks"><a href="https://github.com/DinyoFifty/PuppyPanic" target="_blank" rel="noopener noreferrer">Puppy Panic on GitHub</a></div>
+   <p>Use GitHub for general questions only. Issues are public. Never post personal details, room links, guest keys or recovery codes.</p>
   </>
   case 'Terms of Use':return <>
+   <p>Updated December 28, 2026 · Puppy Panic is a free, independent fan game.</p>
    <h3>Play fairly</h3>
-   <p>Puppy Panic is a free, independent fan game. Use a respectful nickname. Keep personal information out of names and saved setup titles.</p>
-   <p>Share room links only with people you trust. Respect other players’ privacy. Don’t access someone else’s seat, disrupt games or interfere with the service.</p>
+   <p>Keep personal information out of nicknames and setup titles. Offensive or hateful names, harassment, threats and impersonation are prohibited.</p>
+   <p>Don’t cheat, exploit bugs, access another player’s hand or seat without permission, bypass room controls or disrupt the service. Hosts may remove players for abuse or disruption.</p>
+   <h3>Protect your room</h3>
+   <p>Share invites only with people you trust. Anyone with the code can watch a match. Keep your private recovery code to yourself. Hosts should verify who is asking before approving a seat transfer. Approval gives the new player control of the seat and access to its hand.</p>
+   <p>If you disconnect, a bot may take over and another player may become host.</p>
    <h3>Saved games</h3>
    <p>Your browser is your guest login. Clearing site data or closing a private window can cost you access. Delete your profile here before clearing storage if you also want to remove server records.</p>
    <p>Rooms expire and the service may change or go offline. Playing does not grant permission to redistribute the game or its artwork.</p>
@@ -41,7 +56,7 @@ function Details({topic}:{topic:Topic}){
    <h3>Licenses</h3>
    <div className="creditLinks">{[
     ['Lilita One','fonts/Lilita-OFL.txt'],['Nunito','fonts/Nunito-OFL.txt'],
-    ['Lucide icons','licenses/lucide.txt'],['qrcode.react','licenses/qrcode.react.txt'],
+    ['React Bits ClickSpark','licenses/react-bits.txt'],['Lucide icons','licenses/lucide.txt'],['qrcode.react','licenses/qrcode.react.txt'],
    ].map(([name,path])=><a key={path} href={basePath+path} target="_blank" rel="noopener noreferrer">{name}</a>)}</div>
   </>
   case 'Accessibility':return <>
@@ -56,7 +71,7 @@ function Details({topic}:{topic:Topic}){
  }
 }
 
-export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>}){
+export function About({close,erase,visitor=false}:{close:()=>void;erase:()=>Promise<boolean>;visitor?:boolean}){
  const [topic,select]=useState<Topic>()
  const [answer,type]=useState('')
  const [status,report]=useState<'ready'|'working'|'failed'|'pending'>('ready')
@@ -97,7 +112,7 @@ export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>})
      <Icon aria-hidden="true"/><span>{name}<small>{hint}</small></span><ChevronRight aria-hidden="true"/>
     </button>)}</div>:<>
     <button className="aboutBack" onClick={back} disabled={busy}><ChevronLeft size={18}/>About &amp; Legal</button>
-    {topic==='Delete My Data'?<div className="erasePanel">
+    {topic==='Delete My Data'&&visitor?<p>No guest profile was found in this tab. If you played in another browser, open Delete My Data there. You can clear local preferences in your browser’s site settings.</p>:topic==='Delete My Data'?<div className="erasePanel">
      <div id="eraseNotice">
       <h3>This cannot be undone.</h3>
       <p>Delete this browser’s guest profile, preferences, setups, stats, round history, feedback and saved seats. You’ll lose access in other tabs too.</p>

@@ -11,7 +11,7 @@ const labels:Record<AwardKind,[string,string]>={
 }
 export function RoundAwards({r}:{r:View}){
  if(!r.awards?.length)return null
- return <details className="more roundAwards">
+ return <details className="more roundAwards" open={r.awards.length<=3}>
   <summary>Round awards ({r.awards.length})</summary>
   {r.awards.map(({kind,ids,score})=>{
    const [title,metric]=labels[kind]

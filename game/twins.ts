@@ -27,8 +27,8 @@ export function hazardBalance(r:Room,remove=0,pending?:Key){
   if(j.type==='insert'&&(j.k==='up'||j.k==='implode'))imploding++
  }
  for(const p of entities(r)){
-  // Only a Bark or Devil revival adds a player without returning a lethal card.
-  if(!p.dead||r.revive&&(p.cause==='bark'||p.cause==='devil'))atRisk++
+  // A Bark, trap or Devil revival adds a player without returning a lethal card.
+  if(!p.dead||r.revive&&(p.cause==='bark'||p.cause==='trap'||p.cause==='devil'))atRisk++
   if(p.dead&&!r.revive)continue
   if(p.hand.some(c=>c.k==='streak')&&!p.hand.some(c=>c.k==='boom'))spare++
  }
@@ -206,6 +206,7 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  for(let i=0;i<extra;i++)r.discard.push('twins')
  r.teams??=[]
  r.teams.push(team)
+ if(r.rageHolder)r.rageHolder=owner(r.rageHolder)
  r.active=team.id
  r.queue=queue
  const owners=entities(r)

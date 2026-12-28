@@ -1,14 +1,15 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {validateGameState} from '../game/lifecycle.ts'
 import {inventory} from '../game/integrity.ts'
 import {hazardBalance} from '../game/twins.ts'
 import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
-import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,match,label,extraPreview,extraIds,extraCards,capacity,reactionTypes} from '../game/model.ts'
+import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,defaultPacks,match,label,extraPreview,extraIds,extraCards,capacity,reactionTypes} from '../game/model.ts'
 
 const {move,response}=botPaces[0]
 const keys=Object.keys(cards)
-const actions=['twins','reverse2','flip4','hipBat','archaeology','attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','take','heck','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
+const actions=['suffer','badDecision','revealSteal','twins','reverse2','flip4','hipBat','archaeology','attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','take','heck','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
 const deadOnly=['haunt','feed','grave']
 const hand=(...ks)=>ks.map(k=>({k}))
 function specialTable(){
@@ -32,13 +33,247 @@ function table(revive=true){
  const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
  return {r,p,s,act,play,choose,reject}
 }
+function rageTable(){
+ const t=table()
+ t.r.packs.push('rage')
+ t.r.choices.push('trap','revealSteal','badDecision','suffer')
+ t.r.rageHolder=t.r.active
+ return t
+}
+test('Rage adds Nopes and fifth matching pups only to new deals and existing families',()=>{
+ for(let n=2;n<=10;n++)for(const full of [false,true]){
+  const base=counts(['zombie'],n,full)
+  const packs=['zombie','rage']
+  const old=tableCounts({phase:'play',balanced:true,deckVersion:14,packs,full,revive:true},n)
+  const next=tableCounts({phase:'lobby',deckVersion:14,packs,full,revive:true},n)
+  assert.equal(old.nope,base.nope)
+  assert.equal(next.nope,base.nope+(n>=7?2:1))
+  for(const key of ['dog4','dog5','dog6','dog7']){
+   assert.equal(old[key],base[key])
+   assert.equal(next[key],base[key]===8?10:base[key]?5:undefined)
+  }
+  const prior=tableCounts({phase:'play',balanced:true,deckVersion:15,packs,full,revive:true},n)
+  for(const key of ['trap','suffer','revealSteal','badDecision'])assert.equal(prior[key],old[key])
+  assert.equal(prior.nope,next.nope)
+  assert.equal(prior.reverse2,undefined)
+  assert.equal(prior.defuse,undefined)
+  assert.deepEqual(counts(['zombie'],n,full,true,false,false,14),base)
+ }
+})
+test('Rage counts every card across packs, Full deck, Zombie rules and individual Extras',()=>{
+ for(let n=2;n<=10;n++)for(const full of [false,true])for(const revive of [false,true]){
+  for(let mask=0;mask<16;mask++)for(const excluded of [null,[],['reverse2'],['flip4']]){
+   const base=defaultPacks.filter((k,i)=>!i||mask&(1<<(i-1)))
+   const extras=excluded&&{enabled:true,excluded}
+   const pool=(packs,version=16)=>counts(packs,n,full,revive,false,true,version,extras)
+   assert.deepEqual(pool(base),pool(base,15))
+   const packs=[...base,'rage'],before=pool(packs,15),after=pool(packs)
+   const target=Math.round(3*n/5),theft=Math.ceil(.8*n),saves=Math.ceil(n/5)
+   const expected={...before,trap:theft,badDecision:theft,revealSteal:theft,
+    reverse2:Math.max(target,before.reverse2??0),alterNow:Math.max(1,target-Number(!!before.alter),before.alterNow??0)}
+   const save=revive?'defuse':'zombie'
+   expected[save]=(before[save]??0)+saves
+   if(!before.reverse2&&before.attack>2)expected.attack=Math.max(2,before.attack-Math.floor(n/3))
+   if(!before.flip4&&before.see>2)expected.see=Math.max(2,before.see-Math.floor(n/3))
+   assert.deepEqual(after,expected)
+   assert(Object.values(after).every(c=>Number.isInteger(c)&&c>=0))
+  }
+ }
+ assert.deepEqual(counts(['zombie','rage'],5),{
+  zombie:5,attack:2,nope:6,skip:3,super:2,see:3,now:2,clone:3,favor:3,dig:4,watch:2,
+  dog4:5,dog5:5,haunt:2,feed:2,grave:1,dog6:5,dog7:5,boom:4,trap:4,suffer:2,
+  revealSteal:4,badDecision:4,defuse:1,reverse2:3,alterNow:3
+ })
+})
+test('Rage keeps spare regular Defuses out of hands, Tower and the Quick cut',()=>{
+ for(let n=2;n<=10;n++)for(const quick of [true,false])for(const revive of [true,false]){
+  const r=createRoom('ABCDEFG','P0',{name:'Host'},0)
+  for(let i=1;i<n;i++)apply(r,'P0',{action:'bot'},i)
+  r.packs=[...packList];r.quick=quick;r.revive=revive
+  apply(r,'P0',{action:'start'},20)
+  const save=k=>k==='zombie'||k==='defuse'
+  assert(r.players.every(p=>p.hand.filter(c=>save(c.k)).length===1&&p.hand.some(c=>c.k==='zombie')))
+  assert.equal(r.deck.filter(k=>k===(revive?'defuse':'zombie')).length,Math.ceil(n/5))
+  assert(!r.stash?.some(save))
+  assert.equal(r.choices.includes('defuse'),revive)
+  if(!quick)assert.deepEqual(r.supply,tableCounts(r,n))
+ }
+})
+test('A regular Defuse saves a stolen trap without reviving, a Zombie Defuse can revive',()=>{
+ for(const save of ['defuse','zombie']){
+  const {r,p,act,choose,s}=rageTable()
+  p[0].hand=hand('defuse','zombie');p[1].hand=hand('trap')
+  p[2].dead=true;p[2].cause='trap'
+  act(0,'rage',{target:p[1].id});choose(0,'0')
+  choose(0,s(0).prompt.options.find(o=>o.card===save).v)
+  assert(r.discard.includes('trap'))
+  assert(!r.deck.includes('trap'))
+  assert.equal(p[0].dead,false)
+  if(save==='zombie'){
+   assert.equal(s(0).prompt.kind,'revive')
+   choose(0,p[2].id)
+  }
+  assert.equal(p[2].dead,save==='defuse')
+  assert(!r.deck.includes('trap'))
+ }
+})
+test('Rage is optional, starts last, and keeps its hidden permutation through a real room save',()=>{
+ const r=createRoom('ABCDEFG','P0',{name:'Mochi'},100)
+ assert(!r.packs.includes('rage'))
+ apply(r,'P1',{action:'join',name:'Waffles'},101)
+ apply(r,'P0',{action:'pack',pack:'rage'},102)
+ apply(r,'P0',{action:'start'},103)
+ const [first,last]=r.players
+ assert.equal(r.rageHolder,last.id)
+ assert.equal(view(r,'P0',103).canRage,false)
+ const safe=r.deck.findIndex(k=>k!=='boom'&&k!=='implode')
+ r.deck.unshift(...r.deck.splice(safe,1))
+ apply(r,'P0',{action:'draw',step:r.step},104)
+ assert(view(r,'P1',104).canRage)
+ const original=structuredClone(first.hand)
+ apply(r,'P1',{action:'rage',target:first.id,step:r.step},105)
+ assert.deepEqual(first.hand,original)
+ const saved=JSON.parse(JSON.stringify(r))
+ validateGameState(saved)
+ const offer=view(saved,'P1',105).prompt
+ assert.deepEqual(offer,view(r,'P1',105).prompt)
+ assert.equal(offer.options.length,9)
+ assert(!view(saved,null,105).prompt)
+ assert(!view(saved,'P0',105).prompt)
+ const index=saved.queue[0].ids.findIndex(i=>original[i].k!=='trap')
+ const picked=original[saved.queue[0].ids[index]].k
+ apply(saved,'P1',{action:'choose',v:String(index),step:saved.step},106)
+ validateGameState(saved)
+ assert.equal(saved.players[1].hand.at(-1).k,picked)
+ assert.equal(saved.rageHolder,first.id)
+ assert.equal(saved.active,last.id)
+ assert.equal(view(saved,null,106).steals.length,0)
+})
+test('Rage hides marks and God Dog, skips Nope, and leaves all attacked turns outstanding',()=>{
+ const {r,p,act,choose,s,reject}=rageTable()
+ p[1].hand=[{k:'trap',mark:true},{k:'god'},{k:'nope'}]
+ r.debt=2;r.attacked=true
+ reject(()=>act(1,'rage',{target:p[0].id}))
+ reject(()=>act(0,'rage',{target:p[0].id}))
+ act(0,'rage',{target:p[1].id})
+ assert.equal(s(0).prompt.kind,'steal')
+ assert.deepEqual(s(0).prompt.options.map(o=>o.label),['Card 1','Card 2','Card 3'])
+ assert(s(0).prompt.options.every(o=>!o.card))
+ assert.equal(s(0).canRage,false)
+ reject(()=>choose(0,'3'))
+ choose(0,String(r.queue[0].ids.indexOf('1')))
+ assert.equal(p[0].hand.at(-1).k,'god')
+ assert.equal(r.active,p[0].id)
+ assert.equal(r.debt,2)
+ reject(()=>act(0,'rage',{target:p[2].id}))
+})
+test('A cursed Rage holder picks blind and cannot identify the stolen card through history',()=>{
+ const {p,s,act,choose}=rageTable()
+ p[0].cursed=true
+ p[1].hand=hand('attack')
+ act(0,'rage',{target:p[1].id})
+ choose(0,'0')
+ assert.deepEqual(s(0).hand,[])
+ assert.deepEqual(s(0).steals,[])
+ assert.equal(s(1).steals[0].card,'attack')
+ assert.deepEqual(s(2).steals,[])
+})
+test('Rage and targeted theft actions consume a Tower card before touching the hand',()=>{
+ for(const k of ['rage','badDecision','revealSteal']){
+  const {r,p,act,play}=rageTable()
+  p[1].tower=1;r.stash=['see'];p[1].hand=hand('trap')
+  if(k==='rage')act(0,'rage',{target:p[1].id})
+  else{p[0].hand=hand(k);play(0,[0],undefined,p[1].id)}
+  assert.equal(p[0].hand.at(-1).k,'see')
+  assert.equal(p[1].hand[0].k,'trap')
+  assert.equal(p[1].tower,0)
+  assert.equal(r.queue.length,0)
+  assert.equal(r.rageHolder,p[k==='rage'?1:0].id)
+ }
+})
+test('A stolen trap explodes through Streaking, then a save discards it without using a turn',()=>{
+ for(const type of ['pair','triple','rage','badDecision']){
+  const {r,p,act,play,choose,s}=rageTable()
+  p[0].hand=hand('zombie','streak','dog4','dog4','dog4','badDecision')
+  p[1].hand=hand('trap')
+  if(type==='rage')act(0,'rage',{target:p[1].id})
+  else play(0,type==='pair'?[2,3]:type==='triple'?[2,3,4]:[5],undefined,p[1].id)
+  if(type==='triple')choose(0,s(0).prompt.options.find(o=>o.card==='trap').v)
+  else if(type!=='badDecision')choose(0,'0')
+  assert.equal(s(0).prompt.kind,'danger')
+  choose(0,s(0).prompt.options.find(o=>o.card==='zombie').v)
+  assert.equal(r.queue.length,0)
+  assert.equal(r.active,p[0].id)
+  assert(r.discard.includes('trap'))
+  assert(!r.deck.includes('trap'))
+ }
+})
+test('A trap can be drawn or gifted safely, and Rage moves in play order on death',()=>{
+ const {r,p,act,play,choose}=rageTable()
+ p[0].hand=hand('favor')
+ p[1].hand=hand('trap')
+ play(0,[0],undefined,p[1].id);choose(1,'0')
+ assert.equal(p[0].hand[0].k,'trap')
+ r.deck.unshift('trap','up')
+ act(0,'draw')
+ assert.equal(p[0].hand.length,2)
+ r.rageHolder=p[1].id;r.direction=-1
+ act(1,'draw')
+ assert(p[1].dead)
+ assert.equal(r.rageHolder,p[0].id)
+})
+test('Reveal & Steal privately offers only the chosen slots and the thief can avoid a trap',()=>{
+ const {p,play,choose,s,reject}=rageTable()
+ p[0].hand=hand('revealSteal')
+ p[1].hand=hand('attack','trap','skip')
+ play(0,[0],undefined,p[1].id)
+ assert.equal(s(1).prompt.select,2)
+ reject(()=>choose(1,'0,0'))
+ choose(1,'2,1')
+ assert(!s(2).prompt)
+ assert.deepEqual(s(0).prompt.options.map(o=>o.card),['skip','trap'])
+ choose(0,'0')
+ assert.equal(p[0].hand[0].k,'skip')
+ assert.deepEqual(p[1].hand.map(c=>c.k),['attack','trap'])
+})
+test('Bad Decision allows a two-card discard and a Nope cancels the entire action',()=>{
+ for(const nope of [false,true]){
+  const {r,p,play,choose,s}=rageTable()
+  p[0].hand=hand('badDecision')
+  p[1].hand=hand('trap','nope','see')
+  play(0,[0],undefined,p[1].id)
+  choose(1,nope?'nope':'pass')
+  if(!nope){
+   assert.equal(s(1).prompt.kind,'dilemma')
+   choose(1,'discard');choose(1,'0,2')
+   assert.deepEqual(p[1].hand.map(c=>c.k),['nope'])
+  }else assert.equal(p[1].hand.length,2)
+  assert.equal(r.queue.length,0)
+ }
+})
+test('Shared Suffering follows direction, skips the dead, and ends only one turn',()=>{
+ const {r,p,play,choose,s}=rageTable()
+ p[0].hand=hand('suffer','dog4')
+ r.direction=-1;p[2].dead=true
+ r.debt=2;r.attacked=true
+ play(0)
+ assert.equal(s(3).prompt.kind,'suffer')
+ choose(3,'draw')
+ assert.equal(p[3].hand.at(-1).k,'attack')
+ choose(1,'0')
+ assert.equal(p[1].hand.length,0)
+ choose(0,'0')
+ assert.equal(r.active,p[0].id)
+ assert.equal(r.debt,1)
+ assert.equal(r.queue.length,0)
+})
 test('Extra Puppies inventory ranges and rules match new deals at every table size',()=>{
  const rows=file=>readFileSync(file,'utf8').split(/\r?\n/).filter(line=>line.startsWith('|'))
   .map(line=>line.split('|').slice(1,-1).map(cell=>cell.trim()))
  const entries=rows('docs/cards.md')
  const rules=rows('docs/rules.md')
  const seats=Array.from({length:capacity()-1},(_,i)=>i+2)
- const lobby={phase:'lobby',packs:packList,revive:true,extraPuppies:{enabled:true,excluded:[]}}
+ const lobby={phase:'lobby',packs:defaultPacks,revive:true,extraPuppies:{enabled:true,excluded:[]}}
  const deals=seats.map(n=>tableCounts(lobby,n))
  assert.deepEqual(rules.find(([name])=>name==='Card'),['Card',...seats.map(String)])
  for(const id of extraIds){
@@ -62,7 +297,7 @@ test('Extra Puppies scales new deals and keeps the original pools for version 12
   r.revive=revive
   r.curse=revive
   r.combos=true
-  const expected=counts(packList,n,false,revive,false,r.curse)
+  const expected=counts(r.packs,n,false,revive,false,r.curse)
   assert(extraPreview(r.extraPuppies,n).every(row=>row.quantity===0))
   apply(r,'P0',{action:'extraPuppies',v:'on',step:r.step},15)
   const saved=extraPreview(r.extraPuppies,n,13)
@@ -83,7 +318,7 @@ test('Extra Puppies scales new deals and keeps the original pools for version 12
   expected.see=[1,2,2,3,3,3,4,4,5][n-2]
   assert.deepEqual(tableCounts(r,n),expected)
   apply(r,'P0',{action:'start'},16)
-  assert.equal(r.deckVersion,14)
+  assert.equal(r.deckVersion,16)
   assert.deepEqual(tableCounts(r,n),expected)
   assert.deepEqual(inventory(r),Object.fromEntries(Object.entries(expected).filter(([,q])=>q>0)))
   for(const id of extraIds)assert.equal(r.choices.includes(id),id!=='twins'||n>2)
@@ -157,7 +392,7 @@ test('Every card as an action and as the target of Clone or God Dog',()=>{
  for(const k of keys)for(const mode of ['direct','clone','god'])for(const alive of [true,false]){
   const {r,p,s,play,reject}=table()
   if(k==='archaeology')r.discard.push('skip')
-  if(extraIds.includes(k))r.choices.push(k)
+  if(extraIds.includes(k)||['suffer','badDecision','revealSteal','trap'].includes(k))r.choices.push(k)
   if(k==='twins'&&alive)r.deck.push('boom')
   p[0].hand=hand(mode==='direct'?k:mode)
   if(mode==='clone')r.discard.push(k)
@@ -1209,9 +1444,9 @@ test('a paused private Defuse and a bot turn cannot autoplay until resumed',()=>
 })
 
 test('Barking pack scales by table size and Full deck. Quick mode protects the pair and stash',()=>{
- const base=packList.filter(k=>k!=='bark')
+ const base=defaultPacks.filter(k=>k!=='bark')
  for(let n=2;n<=10;n++)for(const full of [false,true]){
-  const c=counts(packList,n,full),group=full&&n<4?5:n
+  const c=counts(defaultPacks,n,full),group=full&&n<4?5:n
   const copies=group<4?1:group<=6?2:group<=8?3:4
   assert.deepEqual([c.bark,c.tower||0,c.potluck||0,c.personal,c.share,c.alter,c.alterNow],
    [2,+(group>=4),group<3?0:group<7?1:2,copies,group===8?4:copies,copies,Math.max(1,copies-1)])
@@ -2258,7 +2493,7 @@ test('V11 deals every enabled mix with enough cards and preserves the V10 breakd
    assert.deepEqual(tableCounts({...lobby,phase:'play',balanced:true,deckVersion:10},n),counts(packs,n,false,revive,false,curse,10))
   }
  }
- const saved={phase:'play',packs:packList,revive:true,balanced:true,deckVersion:10,curse:true}
+ const saved={phase:'play',packs:packList.filter(k=>k!=='rage'),revive:true,balanced:true,deckVersion:10,curse:true}
  assert.equal(total(tableCounts(saved,4)),102)
  assert.equal(total(tableCounts({...saved,phase:'lobby'},4)),85)
 })

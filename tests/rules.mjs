@@ -21,7 +21,7 @@ test('exact Zombie subset totals and Nope counts, no cut cards',()=>{
  for(let n=2;n<=10;n++){
   const a=counts(['zombie'],n),b=counts(packList,n,false,false)
   if(n<=5)assert.equal(Object.values(a).reduce((x,y)=>x+y,0)-a.boom,n===2?24:n===3?36:n===4?47:57)
-  assert.equal(a.nope,n===4?5:n);assert.equal(b.nope,a.nope)
+  assert.equal(a.nope,n===4?5:n);assert.equal(b.nope,a.nope+(n>=7?2:1))
   for(const k of ['curse','bomb','grave','haunt','feed','bury','reveal','defuse'])assert.equal(b[k],undefined)
  }
  const full=counts(packList,5)

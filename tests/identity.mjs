@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadProfile,openProfile,rememberProfile,clearGuestData,ProfileSession,save,nicknameDraft,safariRecoveryHint,sharedProfileKey} from '../app/identity.ts'
+import {loadProfile,openProfile,restoreProfile,rememberProfile,clearGuestData,ProfileSession,save,nicknameDraft,safariRecoveryHint,sharedProfileKey} from '../app/identity.ts'
 import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
 import {SavedRooms} from '../app/saved-rooms.ts'
 import {readStats} from '../app/guest-stats.ts'
@@ -28,6 +28,18 @@ const backup=()=>{
  assert.equal(value.schemaVersion,1)
  return value.data
 }
+
+test('Home restores only an existing guest and leaves a first visit without any key or backup',async()=>{
+ const data=browser()
+ assert.equal(restoreProfile(SavedRooms.activePlayer),undefined)
+ assert.equal(data.size,0)
+ assert.equal(sessionStorage.length,0)
+ assert.equal(document.raw,'')
+ const {profile}=await openProfile(SavedRooms.activePlayer)
+ assert.equal(restoreProfile(SavedRooms.activePlayer).profile.playerId,profile.playerId)
+ data.clear()
+ assert.equal(restoreProfile(SavedRooms.activePlayer).profile.playerId,profile.playerId)
+})
 
 test('A nickname bookmark prefills a new tab without adopting a seat or overwriting a saved name',()=>{
  browser()
@@ -105,7 +117,7 @@ test('Seat recovery is scoped to the room and player, and never enters a public 
  data.delete('ep.guest')
  sessionStorage.removeItem('ep.profileBackup')
  document.cookie=''
- assert.equal(loadProfile(SavedRooms.activePlayer).profile.playerId,playerId)
+ assert.equal(restoreProfile(SavedRooms.activePlayer).profile.playerId,playerId)
  const other=crypto.randomUUID()
  data.set('ep.guest',other)
  assert.equal(loadProfile(SavedRooms.activePlayer).profile.playerId,other)

@@ -60,7 +60,8 @@ async function compile(active){
   return {pages:releaseId('pages'),install:(fetch,target)=>{
    const context={fetch,setTimeout,clearTimeout,TypeError,TextEncoder,AbortController}
    runInNewContext(code,context)
-   return context.diagnostics.telemetry.install(target)
+   const stop=context.diagnostics.telemetry.install(target)
+   return {stop,startDiagnostics:context.diagnostics.startDiagnostics}
   }}
  }finally{
   for(const [i,name] of ['VITE_TELEMETRY_ENABLED','VITE_BACKEND_URL'].entries()){
@@ -83,8 +84,10 @@ test('Pages synthetic error to Worker to mock GitHub, including a storage restar
  const posts=[],dir=mkdtempSync(join(tmpdir(),'ep-telemetry-'))
  const off=await compile(false),on=await compile(true),target=new EventTarget()
  let attempted=false
- off.install(()=>{attempted=true},target)
+ const disabled=off.install(()=>{attempted=true},target)
+ disabled.startDiagnostics()
  simulate(target)
+ disabled.stop()
  assert.equal(attempted,false)
  const bindings={TELEMETRY_ENABLED:'1',GITHUB_ISSUES_ENABLED:'1',TELEMETRY_GITHUB_TOKEN:'mock-only',
   TELEMETRY_CLIENT_VERSION:on.pages}
@@ -101,7 +104,7 @@ test('Pages synthetic error to Worker to mock GitHub, including a storage restar
   let body
   for(let i=0;i<3;i++){
    const calls=[]
-   const stop=on.install((dest,init)=>{
+   const {stop,startDiagnostics}=on.install((dest,init)=>{
     checkPrivacy({dest,init})
     body=init.body
     const response=mf.dispatchFetch(dest,{method:init.method,body,headers:{...init.headers,Origin:origin}})
@@ -109,11 +112,14 @@ test('Pages synthetic error to Worker to mock GitHub, including a storage restar
     return response
    },target)
    simulate(target)
+   assert.equal(calls.length,0,'A visitor must not report even in an enabled build')
+   startDiagnostics()
+   simulate(target)
    stop()
    assert.equal(calls.length,1)
    assert.equal(calls[0].dest,url)
    assert.deepEqual(JSON.parse(body),{schemaVersion:1,event:'error.type',clientVersion:on.pages,
-    expectedWorkerVersion:releaseId(),breadcrumbs:['boot','error']})
+    expectedWorkerVersion:releaseId(),breadcrumbs:['error']})
    const reply=await calls[0].response
    assert.equal(reply.status,202)
    assert.equal(reply.headers.get('Cache-Control'),'no-store')

@@ -11,6 +11,11 @@ const goals=[
  ['draws','Fetch champion','Cards drawn',[10,100,500,1000]],
  ['deaths','Gone with a bang','Eliminations suffered',[1,10,50,100]]
 ] as const
+export function newlyEarned(before:Stats|null,after:Stats){
+ return goals.flatMap(([key,name,label,tiers])=>tiers
+  .filter(goal=>(before?.[key]??0)<goal&&after[key]>=goal)
+  .map(goal=>name+' · '+goal+' '+label.toLowerCase()))
+}
 export function Achievements({stats}:{stats:Stats}){
  const milestones=goals.map(([key,name,label,tiers])=>{
   const total=stats[key]

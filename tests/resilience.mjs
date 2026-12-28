@@ -122,6 +122,30 @@ test('Preview X accepts an in-button drift once and ignores swipes, cancellation
  touch('start');dispose();touch('end')
  assert.equal(closed,1)
 })
+test('A short gallery permits native horizontal gestures without unlocking the backdrop',t=>{
+ const saved={HTMLElement:globalThis.HTMLElement,HTMLInputElement:globalThis.HTMLInputElement,document:globalThis.document}
+ t.after(()=>Object.assign(globalThis,saved))
+ const root={}
+ globalThis.HTMLElement=class {}
+ globalThis.HTMLInputElement=class extends HTMLElement {}
+ const track=Object.assign(new HTMLElement(),{hasAttribute:key=>key==='data-swipe',scrollWidth:600,clientWidth:200})
+ globalThis.document={elementFromPoint:()=>track}
+ const blocked=event=>{
+  let prevented=false
+  containDialogScroll({currentTarget:root,target:track,cancelable:true,composedPath:()=>[track,root],
+   preventDefault(){prevented=true},...event})
+  return prevented
+ }
+ const swipe={touches:[{clientX:22,clientY:60}]}
+ assert.equal(blocked(swipe),false)
+ assert.equal(blocked({deltaX:40}),false)
+ assert.equal(blocked({deltaX:0,deltaY:40}),true)
+ track.scrollWidth=track.clientWidth
+ assert.equal(blocked(swipe),true)
+ track.scrollWidth=600
+ document.elementFromPoint=()=>root
+ assert.equal(blocked(swipe),true)
+})
 test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{
  env()
  const root={}
@@ -885,13 +909,16 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
  await gesture('pointerdown')
  audio.menuEffect('Corgi','tap',false)
  assert.equal(tones,1)
- finish({duration:21.16})
+ finish({duration:22.14})
  await loading
  assert.equal(starts.length,0)
  audio.menuEffect('Husky','tap',false)
  audio.menuEffect('Beagle','tap',false)
  audio.menuEffect('revive','toggle',true)
- assert.deepEqual(starts,[[...menuClips.Husky,1],[...menuClips.Beagle,1],[...menuClips.revive,1.22]])
+ audio.menuEffect('rage','toggle',false)
+ audio.menuEffect('rage','toggle',true)
+ assert.deepEqual(starts,[[...menuClips.Husky,1],[...menuClips.Beagle,1],[...menuClips.revive,1.22],
+  [...menuClips.rage,1],[...menuClips.rage,1.22]])
  assert.equal(active.size,1)
  audio.setCustomSounds(false)
  assert.equal(active.size,0)
@@ -903,7 +930,7 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
  audio.setVolume(.5)
  audio.toggle(false)
  audio.menuEffect('twins','toggle',false)
- assert.equal(starts.length,3)
+ assert.equal(starts.length,5)
  assert.equal(requests,1)
 })
 test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, and never replay a late load',async t=>{

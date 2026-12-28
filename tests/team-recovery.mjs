@@ -36,7 +36,7 @@ test('A saved version 13 deal keeps its inventory and guide until the next round
  send(saved,0,'lobby')
  assert.deepEqual(tableCounts(show(saved,0),10),next)
  send(saved,0,'start')
- assert.equal(saved.deckVersion,14)
+ assert.equal(saved.deckVersion,16)
  assert.deepEqual(inventory(restore(saved)),next)
 })
 

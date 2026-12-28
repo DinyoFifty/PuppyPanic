@@ -1664,6 +1664,31 @@ test('Protocol 1 preserves identifier shape, defaults, sparse rules and collecti
   {actionSeq:0},{botTier:4},{name:'a'.repeat(101)},{prefs:{rules:{nope:'sometimes'}}},{prefs:{delay:0.5}}])
   await assert.rejects(parse(fields),Invalid)
 })
+test('Rooms and profiles apply the same name rules before saving or comparing names',async t=>{
+ freshClock(t)
+ const name='  Jose\u0301\u202e 👩‍💻 '
+ const profile=await api(0,'saveProfile',{nickname:name,avatarId:2})
+ assert.equal(profile.nickname,'José 👩‍💻')
+ const room=await api(0,'create',{name})
+ code=room.code
+ assert.equal(room.players[0].name,profile.nickname)
+ await api(1,'join',{name:'Jo\u200bsé 👩‍💻'},400)
+ await api(1,'join',{name:'\u2060\u200d'},400)
+ assert.equal(state().players.length,1)
+})
+test('Player text is normalized independently of credentials, choices and settings',async()=>{
+ const parse=fields=>readCommand(new Request('https://game.test/',{method:'POST',body:JSON.stringify({action:'view',...fields})}))
+ const value=await parse({name:'  Jose\u0301  👩‍💻\u202e  ',nickname:'<Max>\u0000\u200b',code:' abcdefg '})
+ assert.equal(value.name,'José 👩‍💻')
+ assert.equal(value.nickname,'Max')
+ assert.equal(value.code,'ABCDEFG')
+ assert.equal((await parse({name:'\u200d\u2066\ufe0f'})).name,'')
+ assert.equal((await parse({code:'ABCDßG'})).code,'')
+ for(const fields of [{v:'pa\u0000ss'},{layout:['\ud800']},{token:'fake\u200bkey'},{playerId:'invalid'},{target:'<bad>'},
+  {prefs:{rules:{unknown:'always'}}},{prefs:{delay:4}},{preset:{packs:[]}}])
+  await assert.rejects(parse(fields),Invalid)
+ await assert.rejects(readCommand(new Request('https://game.test/',{method:'POST',body:new Uint8Array([0xff])})),Invalid)
+})
 test('Chunked commands enforce byte limits with a missing or misleading Content-Length',async()=>{
  const read=(text,length)=>{
   const bytes=Buffer.from(text)

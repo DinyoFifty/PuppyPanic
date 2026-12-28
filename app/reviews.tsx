@@ -55,8 +55,8 @@ function Trends({list,history}:{list:Recent[];history:RoundSummary[]}){
    <select aria-label="Player count" value={size} onChange={e=>setSize(e.target.value)}>
     <option value="">All sizes</option>{Array.from(new Set(base.map(g=>g.size))).sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n} players</option>)}
    </select>
-   <select aria-label="Zombie rules" value={zombie} onChange={e=>setZombie(e.target.value)}>
-    <option value="">Both modes</option><option value="on">Zombie on</option><option value="off">Zombie off</option>
+   <select aria-label="Base deck" value={zombie} onChange={e=>setZombie(e.target.value)}>
+    <option value="">Both modes</option><option value="on">Zombie Puppies</option><option value="off">Regular Puppies</option>
    </select>
   </div>
   <small>All recorded {mode==='friends'?'rounds with at least two human seats':'solo rounds'}. Player count includes bots.</small>
@@ -118,7 +118,7 @@ function RoundDetails({summary,list,report,rate}:{summary:RoundSummary;list:Rece
  if(summary.summaryOnly)return <p>This game counts toward your totals. Detailed playtest data wasn’t recorded.</p>
  if(!g)return <p>{failed?'Couldn’t load round details.':'Loading round…'}</p>
  return <>
-  <small>{g.people} human {g.people===1?'seat':'seats'} · {g.size-g.people} {g.size-g.people===1?'bot':'bots'} · {g.revive?'Zombie on':'Zombie off'}{g.quick?' · Quick':''}{g.curse?' · Curse on':''}</small>
+  <small>{g.people} human {g.people===1?'seat':'seats'} · {g.size-g.people} {g.size-g.people===1?'bot':'bots'} · {g.revive?'Zombie Puppies':'Regular Puppies'}{g.quick?' · Quick':''}{g.curse?' · Curse on':''}</small>
   <RoundNumbers list={[g]}/>
   <Feedback g={g} rate={rate}/>
  </>

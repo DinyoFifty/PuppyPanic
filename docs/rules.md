@@ -40,6 +40,35 @@ On Ultra, when you watch a bot teammate decide, each private choice stays open f
 
 Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW. The Defuse reaction below is the one off-turn exception.
 
+## Rage Puppies
+
+Turn on **Rage Puppies** in Game setup. It starts off. The player who would go last gets the Rage Puppy badge. On your turn, **Use Rage Puppy** lets you pass the badge to a living rival with cards and steal one. Pick a numbered back from a fresh shuffle. The shuffle hides marks and God Dog, leaves the rival’s hand order alone and stays fixed through a reconnect. This action cannot be Noped and costs no draw or turn. If the holder dies, the badge passes in play order. Twins share it.
+
+Rage adds one Nope for 2–6 players or two for 7–10. Each set of four matching dogs gets a fifth copy. Small decks keep their existing families. Shuffle NOW keeps its base count. Each player still gets a starting save. The extra regular Defuses go into the draw pile after the opening deal, Tower stash and Quick cut. They never revive anyone.
+
+These are the combined counts for Zombie Puppies with Rage, Zombie rules on, normal deck size and no other packs. The first quantity applies separately to Booby Trap Puppy, Reveal & Steal and Bad Decision. Tap the deck size in Game setup and expand any card to compare its count with Rage off.
+
+| Players | Each trap or steal card | Shared Suffering | Reverse (2×) | Alter NOW | Regular Defuse | Nope | Shuffle NOW | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 | 2 | 1 | 1 | 1 | 1 | 3 | 1 | 38 |
+| 3 | 3 | 1 | 2 | 2 | 1 | 4 | 1 | 55 |
+| 4 | 4 | 2 | 2 | 2 | 1 | 6 | 1 | 73 |
+| 5 | 4 | 2 | 3 | 3 | 1 | 6 | 2 | 85 |
+| 6 | 5 | 2 | 4 | 4 | 2 | 7 | 2 | 103 |
+| 7 | 6 | 3 | 4 | 4 | 2 | 9 | 3 | 121 |
+| 8 | 7 | 3 | 5 | 5 | 2 | 10 | 3 | 136 |
+| 9 | 8 | 3 | 5 | 5 | 2 | 11 | 4 | 152 |
+| 10 | 8 | 3 | 6 | 6 | 2 | 12 | 4 | 168 |
+
+Rage tops up Reverse (2×) and Alter NOW after counting selected Extras and Barking cards. Regular Alter reduces the Alter NOW target by one, with at least one NOW remaining. Rage trims ordinary Attack and See the Future by one per three players, leaving at least two if available. Overlapping Extras never apply those reductions twice. Full deck expands the starter pool while Rage additions scale with actual seats. Previous deals keep their original counts.
+
+- **Booby Trap Puppy** is safe to draw, give or discard. Steal one by any means, including a pair or triple, and you must save yourself or explode. Streaking Puppy does not protect you. Discard a saved trap. It cannot enter the Tower stash or be recovered through Amateur Archaeology.
+- **Shared Suffering** goes once around the table in the current direction, starting after you. Each living side discards one card or draws one. You go last and finish one turn. Draw hazards and interceptions still apply.
+- **Reveal & Steal** lets your target privately offer two cards, or their only card. Choose one to steal.
+- **Bad Decision** lets the target discard two cards or let you steal one at random. With one card they must allow the steal.
+
+The Tower pays hand thefts from its stash before a rival offers cards or makes a decision. A cursed player offers or discards blindly. The three action cards accept Nope, Clone and God Dog under the usual rules.
+
 ## Extra Puppies
 
 Extra Puppies starts off. In Game setup, the host can turn it on below Curse of the Dog Butt. The first time, every eligible card is selected. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
@@ -116,7 +145,7 @@ Teams cannot expand. After a team forms, it keeps any Twins it draws or receives
 
 When two living sides remain, keep Twins in the draw pile if a Zombie Defuse can bring someone back. This includes Twins returned by Grave Robber, Garbage Collection or Potluck. A revival can make a merger possible again. If revivals are off or have ended, move every Twins in the draw pile to discard, including later returns. Leave held copies in hand.
 
-In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. Automatically discard Feed the Dead NOW, Grave Robber and Attack of the Dead from all hands, including eliminated players’ hands. If nobody is dead, also move every copy in the draw pile straight to discard. Discard later copies when drawn or received. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
+In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. A triple asking for Defuse can now take either kind. Automatically discard Feed the Dead NOW, Grave Robber and Attack of the Dead from all hands, including eliminated players’ hands. If nobody is dead, also move every copy in the draw pile straight to discard. Discard later copies when drawn or received. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
 
 If no one is dead, those three actions have no legal play and a Zombie Defuse skips the revival step. Keep the cards for later unless the two-side Twins rule applies. Without a Twins merger, two living solo players can still revive a dead player.
 

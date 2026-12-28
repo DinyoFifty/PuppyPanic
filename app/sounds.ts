@@ -70,6 +70,7 @@ export const menuClips={
  quick:[19370,501],
  untimed:[19914,612],
  full:[20568,503],
+ rage:[21165,745],
 } as const
 export type MenuSound=keyof typeof menuClips
 export function isMenuSound(key:string):key is MenuSound{

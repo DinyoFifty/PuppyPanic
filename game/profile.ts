@@ -20,12 +20,19 @@ export function savedRoom(value:unknown):SavedRoom|undefined{
     !Number.isSafeInteger(turn)||turn<0||!Number.isSafeInteger(round)||round<0||
     [pausedAt,leaseEpoch].some(n=>n!=null&&(!Number.isSafeInteger(n)||n<0))||
     (sleeping!=null&&typeof sleeping!=='boolean'))return
- return {code,phase,name,dog,total,turn,round,
+ return {code,phase,name:limitName(cleanName(name)),dog,total,turn,round,
   ...expiresAt!=null&&Number.isSafeInteger(expiresAt)&&expiresAt>0&&{expiresAt},
   ...pausedAt!=null&&{pausedAt},...leaseEpoch!=null&&{leaseEpoch},...sleeping!=null&&{sleeping}}
 }
-export const cleanName=(name:unknown)=>typeof name==='string'
- ?name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').trim().replace(/\s+/gu,' '):''
+// Text labels are rendered as text, never HTML. Preserve joiners inside
+// emoji and non-Latin words, but don't allow invisible-only display names.
+const hidden=/[\p{Cc}\p{Cs}\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu
+export const cleanInput=(value:string)=>value.normalize('NFC').replace(hidden,'').replace(/[<>]/g,'')
+export function cleanName(name:unknown){
+ if(typeof name!=='string')return ''
+ const text=cleanInput(name).trim().replace(/\s+/gu,' ')
+ return /[^\p{Default_Ignorable_Code_Point}\p{M}\s]/u.test(text)?text:''
+}
 
 // Count user-visible characters. Never slice in the middle of an emoji.
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null

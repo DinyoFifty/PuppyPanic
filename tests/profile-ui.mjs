@@ -15,6 +15,19 @@ test('The first portrait shows the Corgi without waiting for the sprite and resp
  assert.match(saved,/class="pup"[^>]*aria-label="Husky"/)
  assert.doesNotMatch(saved,/class="pup corgi"/)
 })
+test('Neighboring pups share their arrow buttons and stay out of the accessibility tree',()=>{
+ const html=render(Landing,{saved:[],name0:'',dog0:0,initial:''})
+ const steps=[...html.matchAll(/<button [^>]*class="pupStep"[^>]*>.*?<\/button>/gs)].map(m=>m[0])
+ assert.equal(steps.length,2)
+ for(const [i,step] of steps.entries()){
+  assert.match(step,/type="button"/)
+  assert(step.includes('aria-label="'+(i?'Next':'Previous')+' pup"'))
+  assert.match(step,/class="nextPortrait" aria-hidden="true"/)
+  const breed=step.match(/data-menu-sound="([^"]+)"/)[1]
+  assert(step.includes('aria-label="'+breed+'"'))
+ }
+ assert.doesNotMatch(html,/class="pupSpark"/)
+})
 test('Only a deliberate horizontal swipe cycles the portrait, in the same order as the arrows',()=>{
  assert.equal(pupSwipe(-54,12),1)
  assert.equal(pupSwipe(28,-2),-1)

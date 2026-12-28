@@ -4,6 +4,7 @@ import {clientReport,fingerprint,maxBytes,maxCrumbs,retryAt,schemaVersion,validS
 
 type Options={
  endpoint:string
+ enabled?:()=>boolean
  clientVersion:string
  expectedWorkerVersion:string
  send?:(input:string,init:RequestInit)=>Promise<Response>
@@ -21,17 +22,17 @@ function exception(value:unknown){
  return 'other'
 }
 
-export function createReporter({endpoint,clientVersion,expectedWorkerVersion,
+export function createReporter({endpoint,clientVersion,expectedWorkerVersion,enabled=()=>true,
  send=(url,init)=>fetch(url,init),now=Date.now,random=Math.random}:Options){
  const ring:Step[]=[],last=new Map<string,number>()
  let attempts:number[]=[],total=0,blockedUntil=0,failures=0,busy=false
  function crumb(step:Step){
-  if(!endpoint||!validStep(step))return
+  if(!endpoint||!enabled()||!validStep(step))return
   if(ring.length===maxCrumbs)ring.shift()
   ring.push(step)
  }
  async function report(event:ClientEvent){
-  if(!endpoint)return
+  if(!endpoint||!enabled())return
   try{
    crumb(event.split('.')[0] as Step)
    const time=now()
@@ -65,7 +66,7 @@ export function createReporter({endpoint,clientVersion,expectedWorkerVersion,
   }catch{} // Diagnostics must never replace an application error.
  }
  async function request(run:()=>Promise<Response>){
-  if(!endpoint)return run()
+  if(!endpoint||!enabled())return run()
   crumb('request')
   try{
    const res=await run()
@@ -98,4 +99,7 @@ export function createReporter({endpoint,clientVersion,expectedWorkerVersion,
  return {crumb,report,request,install}
 }
 
-export const telemetry=createReporter({endpoint:telemetryUrl,clientVersion:gameBuild,expectedWorkerVersion})
+// Even builds with diagnostics enabled stay quiet until a guest session starts.
+let active=false
+export function startDiagnostics(){active=true}
+export const telemetry=createReporter({endpoint:telemetryUrl,clientVersion:gameBuild,expectedWorkerVersion,enabled:()=>active})

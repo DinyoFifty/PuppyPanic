@@ -5,10 +5,12 @@ export const packs = {
  good:{name:'Good vs Evil',description:'Duel for God Dog with Armageddon or set a trap with Raising Heck.',color:'#ffca54',dog:3},
  implode:{name:'Imploding Puppies',description:'Reverse, Alter the Future and a face-up threat.',color:'#7dd2f1',dog:1},
  streak:{name:'Streaking Puppies',description:'Hide a bomb, mark rivals and see five cards ahead.',color:'#e1a7fa',dog:6},
- bark:{name:'Barking Puppies',description:'Pair the puppies, steal a draw or rearrange cards off turn.',color:'#ff9956',dog:0}
+ bark:{name:'Barking Puppies',description:'Pair the puppies, steal a draw or rearrange cards off turn.',color:'#ff9956',dog:0},
+ rage:{name:'Rage Puppies',description:'Pass the Rage Puppy to steal a random card. Beware of hidden traps!',color:'#ff7054',dog:10}
 } as const
 export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
+export const defaultPacks:Pack[]=packList.filter(k=>k!=='rage')
 export const turnMs=120000
 export const revealMs=3000
 export const hourMs=3600000
@@ -20,7 +22,7 @@ export const reconnectGraceMs=30000
 export const soloGraceMs=120000
 export const soloHost=(r:{host:string;players:{id:string;bot:boolean}[]})=>
  r.players.some(p=>p.id===r.host&&!p.bot)&&r.players.every(p=>p.bot||p.id===r.host)
-export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().toUpperCase():''
+export const normalizeCode=(code:unknown)=>typeof code==='string'&&/^[a-zA-Z0-9]*$/.test(code.trim())?code.trim().toUpperCase():''
 export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
@@ -35,7 +37,7 @@ export function lobbyBot(players:Pick<Player,'name'|'dog'>[],pick:<T>(items:T[])
 }
 // Build policy shared by the server and setup. A saved pick cannot enable Twins.
 export const twinsEnabled=true
-export const deckVersion=twinsEnabled?14:12
+export const deckVersion=twinsEnabled?16:12
 // Saved deals use their original copy counts in both the guide and card requests.
 const reverseFlipCopies=(n:number,version:number=deckVersion)=>{
  if(version>=14)return n<6?1:2
@@ -79,6 +81,10 @@ export function extraPreview(settings:ExtraPuppies|undefined,players:number,vers
 // Name, effect, card family, illustrated pup
 const entry=(name:string,desc:string,tone:number,dog:number)=>({name,desc,tone,dog})
 export const cards={
+ trap:entry('Booby Trap Puppy','Safe to draw or receive as a gift. If stolen, it explodes on the thief. Use a save or die. The trap never goes back into the pile after a save.',0,10),
+ suffer:entry('Shared Suffering','In play order, starting after you, everyone alive must discard a card or draw one. You go last. Ends one turn.',3,1),
+ revealSteal:entry('Reveal & Steal','A rival privately shows you two cards of their choice, or their only card. Steal one. A Tower gives you a random stash card instead.',2,0),
+ badDecision:entry('Bad Decision','A rival must discard two cards or let you steal one at random. With fewer than two they must allow the steal. A Tower shields their hand.',5,3),
  reverse2:entry('Reverse (2×)',extraCards.reverse2.desc,5,1),
  takeOver:entry(extraCards.takeOver.name,extraCards.takeOver.desc,2,2),
  archaeology:entry(extraCards.archaeology.name,extraCards.archaeology.desc,4,8),
@@ -87,7 +93,7 @@ export const cards={
  plusPlus:entry(extraCards.plusPlus.name,extraCards.plusPlus.desc,2,6),
  twins:entry(extraCards.twins.name,extraCards.twins.desc,0,2),
  boom:entry('Exploding Puppy','Defuse or explode. Streaking Puppy lets you hide one you draw. If you take one from another hand or discard your own, it explodes.',0,0),
- defuse:entry('Defuse','Stop an explosion. Secretly slide the Exploding Puppy back anywhere in the draw pile.',1,2),
+ defuse:entry('Defuse','Stop an explosion without reviving anyone. Put an Exploding Puppy back secretly. Discard a stolen Booby Trap Puppy.',1,2),
  zombie:entry('Zombie Defuse','Save yourself from an Exploding Puppy. Revive one dead player if possible. Secretly put both hazards back separately.',1,4),
  attack:entry('Attack (2×)','End without drawing. Give the next player two turns plus any turns you still owe from an attack.',0,1),
  self:entry('Targeted Attack (2×)','Give any player, including yourself, two turns plus any outstanding attack turns. No draw.',0,0),
@@ -177,12 +183,12 @@ export function enhancedCard(keys:Key[],allowGod=false){
  const k=keys.find(x=>x!=='plusPlus'&&x!=='god')
  return k&&(plusEffects[k]||allowGod&&k==='twins')?k:undefined
 }
-export const reactionTypes=[...(twinsEnabled?['twins'] as const:[]),'reverse2','takeOver','archaeology','flip4','hipBat','attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
+export const reactionTypes=[...(twinsEnabled?['twins'] as const:[]),'reverse2','takeOver','archaeology','flip4','hipBat','attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig','suffer','revealSteal','badDecision'] as const
 export type NowKind='now'|'alterNow'|'feed'
 export const isQueuedAction=(k:Key):k is NowKind=>k==='now'||k==='alterNow'||k==='feed'
 export const towerSize=6
 // Neither the Tower stash nor the Quick game cut can remove these cards.
-export const protectedCards:ReadonlySet<Key>=new Set<Key>(['bark','tower','streak','curse',...extraIds])
+export const protectedCards:ReadonlySet<Key>=new Set<Key>(['bark','tower','streak','curse','trap',...extraIds])
 export const quickCutSize=(remainingSafe:number)=>Math.floor(remainingSafe/3)
 export type ReactionType=typeof reactionTypes[number]
 export type Reactions={rules:Partial<Record<ReactionType,'always'|'never'>>,delay:number}
@@ -198,7 +204,7 @@ export type PendingPlay={targets?:string[];who:string;target?:string;secondTarge
 export function targetKind(k:Key|undefined,count:number){
  if(count===2)return 'two'
  if(count===3)return 'three'
- return k==='hipBat'||k==='curse'||k==='arm'||k==='feed'||k==='self'||k==='take'||k==='favor'||k==='mark'?k:undefined
+ return k==='revealSteal'||k==='badDecision'||k==='hipBat'||k==='curse'||k==='arm'||k==='feed'||k==='self'||k==='take'||k==='favor'||k==='mark'?k:undefined
 }
 export function validTarget(kind:string,who:string,p:Pick<Player,'id'|'dead'|'tower'|'claim'|'cursed'>,size:number){
  if(kind==='feed')return p.dead
@@ -216,6 +222,10 @@ export function explain(k:Key,revive:boolean,version:number=deckVersion){
  if(version<13&&k==='plusPlus')return legacyPlusDescription
  if(version<13&&k==='god')return legacyGodDescription
  return !revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
+}
+// These saves enter the draw pile after the opening hands, Tower and Quick cut.
+export function rageReserves(packs:Pack[],n:number,version=deckVersion){
+ return version>=16&&packs.includes('rage')?Math.ceil(n/5):0
 }
 export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false,version:number=deckVersion,extras?:ExtraPuppies){
  // Version 11 scales duplicates without changing saved deals or the optional
@@ -307,15 +317,38 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
    }
  }
  if(!revive||(!legacy&&n===2)){delete out.feed;delete out.grave;delete out.haunt}
+ if(packs.includes('rage')){
+  const tier=n<=3?0:n<=6?1:2
+  if(!legacy&&version>=16){
+   const theft=Math.ceil(4*n/5),spares=rageReserves(packs,n,version)
+   add({trap:theft,suffer:1+tier,revealSteal:theft,badDecision:theft})
+   // With revivals off, Zombie Defuse already plays as ordinary Defuse.
+   // Keep a single requestable face, including at small Full deck tables.
+   add(revive?{defuse:spares}:{zombie:spares})
+  }else add({trap:[2,3,5][tier],suffer:1+tier,revealSteal:2+tier,badDecision:1+tier})
+  if(!legacy&&version>=15){
+   // Grow each existing set of four to five, including doubled families at large tables.
+   for(const k of ['dog4','dog5','dog6','dog7'] as const)if(out[k])out[k]+=out[k]/4
+   add({nope:n>=7?2:1})
+  }
+ }
  if(curse)out.curse=n<=5?1:2
  if(version>=12&&extras?.enabled){
   for(const {id,quantity,preview} of extraPreview(extras,n,version))if(!preview&&quantity)out[id]=quantity
-  if(version>=14){
-   // Offset only selected Extras after pack scaling. Full deck still uses actual seats here.
-   const cut=Math.floor(n/3)
-   if(out.reverse2&&out.attack&&out.attack>2)out.attack=Math.max(2,out.attack-cut)
-   if(out.flip4&&out.see&&out.see>2)out.see=Math.max(2,out.see-cut)
-  }
+ }
+ const adaptive=!legacy&&version>=16&&packs.includes('rage')
+ if(adaptive){
+  // Top up the combined deck after individual Extra selections. An existing
+  // Reverse 2x or Alter NOW takes a slot, and regular Alter offsets one NOW.
+  const target=Math.round(3*n/5)
+  out.reverse2=Math.max(out.reverse2??0,target)
+  out.alterNow=Math.max(out.alterNow??0,1,target-Number(!!out.alter))
+ }
+ if(version>=14){
+  // Apply each base-card reduction once, even with overlapping packs.
+  const cut=Math.floor(n/3)
+  if(out.reverse2&&out.attack&&out.attack>2)out.attack=Math.max(2,out.attack-cut)
+  if((out.flip4||adaptive)&&out.see&&out.see>2)out.see=Math.max(2,out.see-cut)
  }
  return out
 }
@@ -339,7 +372,7 @@ export function speedIndex(tier:number){
 export function stepSpeed(tier:number,change:'+'|'-'){
  return speedSteps[speedIndex(tier)+(change==='+'?1:-1)]??tier
 }
-export type Table={extraPuppies?:ExtraPuppies;palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
+export type Table={rageHolder?:string;extraPuppies?:ExtraPuppies;palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 type SeatedTable=Table&{players:Player[]}
 export function botsRemaining(r:SeatedTable){
@@ -369,8 +402,8 @@ export type Option={quantity?:number;v:string;label:string;dog?:number;card?:Key
 export type Draft={revision:number;order?:number[];v?:string}
 export type TeamUpdate={layoutSlots?:number[];match:string;step:number;base:number;version:number;layout?:string[];layoutVersion?:number;draft?:Draft}
 export type Prompt={windowId?:number;readOnly?:boolean;previewUntil?:number;draft?:Draft;select?:number;kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
-export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
-export type Steal={mine?:boolean;actor?:string;victim?:string;seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
+export type Note={text:string;actor?:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
+export type Steal={mine?:boolean;actor?:string;victim?:string;seq:number;turn:number;by:string;from:string;kind:'two'|'three'|'rage'|'revealSteal'|'badDecision';card:Key;result:'hand'|'tower'|'miss'}
 export const zombieFaces=(r:Pick<View,'revive'|'revivalsOver'>)=>r.revive&&!r.revivalsOver
 export type TeamView={id:string;members:string[];activeMember:string;rotationIndex:number}
 export function teamOf(v:Pick<View,'teams'>,id:string){
@@ -384,7 +417,7 @@ export type AwardKind=typeof awardKeys[number]
 export type Award={kind:AwardKind;ids:string[];score:number}
 export type Outcome='applied'|'advanced'|'conflict'|'duplicate'|'stale'|'ignored'
 export type SeatRequest={id:string;target:string;approved?:boolean}
-export type View=Table&{turnEnding?:boolean;revivalsOver?:boolean;outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;closesAt?:number;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type View=Table&{turnEnding?:boolean;revivalsOver?:boolean;outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;closesAt?:number;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canRage?:boolean;canBark?:boolean;
   seatRequests?:SeatRequest[];myRequest?:SeatRequest;hostKey?:string
   revealed?:{at:number;k:Key}[];watchedBooms?:number[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   pausedWatch?:Prompt;risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}

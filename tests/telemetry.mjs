@@ -36,6 +36,17 @@ const sensitive={
  card:'hidden-card',url:'?room=PRIVATE',stack:'at private.js',message:'arbitrary text'
 }
 
+test('Before play, diagnostics neither report nor retain breadcrumbs for later',async()=>{
+ let active=false
+ const f=fixture({enabled:()=>active})
+ f.crumb('boot')
+ await f.report('error.type')
+ assert.equal(f.requests.length,0)
+ active=true
+ await f.report('error.type')
+ assert.deepEqual(f.requests.map(r=>r.data.breadcrumbs),[['error']])
+})
+
 test('error and rejection expose only static categories and the last 15 safe breadcrumbs',async()=>{
  const f=fixture(),target=new EventTarget(),stop=f.install(target)
  for(let i=0;i<20;i++)f.crumb(i%2?'show':'hide')

@@ -5,8 +5,8 @@ import {basename} from 'node:path'
 import {loopStarts} from '../app/clip-loop.ts'
 
 const starts={}
-// Keep the original preview encoding for the three unchanged prints.
-const original=new Set(['flip4','reverse2','takeOver'])
+// Keep the original preview encoding for the two unchanged prints.
+const original=new Set(['flip4','takeOver'])
 for(const path of globSync('app/motion/*.mp4').sort()){
  const name=basename(path,'.mp4')
  const file=(name==='duel'?'backs/':'cards/')+name+'.webp'

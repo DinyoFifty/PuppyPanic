@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
-import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
+import {inks,cardPrint,faceArt,backArt,explosions,sufferingPrints,printEdition,printGrid} from '../app/artwork.ts'
 import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,watchLoopBoundary,watchPlayback,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 // Art manifests, URLs and compact clip lookups all use forward slashes.
@@ -16,7 +16,7 @@ test('Returning cards keep their print paintable before the decoder resumes',()=
  assert.match(css,/\.cardMotion\.playing\{opacity:1\}/)
 })
 
-test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
+test('All 56 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
   const bytes=readFileSync('public/'+faceArt(k))
@@ -32,8 +32,8 @@ test('All 52 game keys resolve to a reviewed print, color and readable name',()=
    assert(heading.split('\n').length<=2)
   }
  }
- assert.equal(Object.keys(cards).length,52)
- assert.equal(hashes.size,51) // 'up' is the same physical Imploding Puppy.
+ assert.equal(Object.keys(cards).length,56)
+ assert.equal(hashes.size,55) // 'up' is the same physical Imploding Puppy.
  assert.equal(faceArt('twins'),'cards/twins.webp')
  assert.equal(faceArt('up'),faceArt('implode'))
  assert.equal(faceArt('zombie',false),faceArt('defuse'))
@@ -50,14 +50,21 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const pool=counts(packList,5,true,true,false,true,undefined,{enabled:true,excluded:[]})
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.equal(pool.twins,1)
- assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
- const expected=new Set(['dogs.webp','puppies.webp','puppies-small.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
-  ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
+ assert.equal(pool.defuse,1)
+ assert.deepEqual([...dealt,'god','devil','up'].sort(),keys.sort())
+ const expected=new Set(['dogs.webp','rage-puppy.webp','puppies.webp','puppies-small.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
+  ...Object.values(backArt),...explosions,...sufferingPrints,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
  assert.deepEqual(files.map(f=>f.parentPath.replaceAll('\\','/')+'/'+f.name).sort(),
-  [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt','public/licenses/qrcode.react.txt'].sort(),'missing or orphan asset')
+  [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt','public/licenses/qrcode.react.txt','public/licenses/react-bits.txt','public/licenses/BebasNeue-OFL.txt'].sort(),'missing or orphan asset')
+ const titleNotice=readFileSync('public/licenses/BebasNeue-OFL.txt','utf8')
+ assert.match(titleNotice,/Dharma Type/)
+ assert.match(titleNotice,/SIL Open Font License, Version 1\.1/)
+ const sparkNotice=readFileSync('public/licenses/react-bits.txt','utf8')
+ assert.match(sparkNotice,/Copyright \(c\) 2026 David Haz/)
+ assert.match(sparkNotice,/Commons Clause Restriction/)
  const qrNotice=readFileSync('public/licenses/qrcode.react.txt','utf8')
  assert(qrNotice.startsWith(readFileSync('node_modules/qrcode.react/LICENSE','utf8')))
  assert(qrNotice.includes('Copyright (c) Project Nayuki.'))
@@ -73,29 +80,32 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  }
 })
 
-test('53 different fronts and two backs, with three stable Exploding Puppy scenes',()=>{
- const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions])
+test('58 different fronts and two backs, with stable Exploding Puppy and Shared Suffering scenes',()=>{
+ const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints])
  const backs=new Set(Object.values(backArt))
- assert.equal(faces.size,53)
+ assert.equal(faces.size,58)
  assert.equal(backs.size,2)
  assert.equal(backArt.god,backArt.devil)
  assert.equal(backArt.duel,backArt.god)
  assert.notEqual(backArt.deck,backArt.duel)
  const hashes=[...faces,...backs].map(file=>createHash('sha256').update(readFileSync('public/'+file)).digest('hex'))
- assert.equal(new Set(hashes).size,55)
+ assert.equal(new Set(hashes).size,60)
  assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
- assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,explosionEdition(id)))),new Set(explosions))
+ assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,printEdition(id)))),new Set(explosions))
+ assert.deepEqual(sufferingPrints,['cards/suffer.webp','cards/suffer-party.webp'])
+ assert.deepEqual(new Set(['a','b'].map(id=>faceArt('suffer',true,printEdition(id)))),new Set(sufferingPrints))
  for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])
 })
 
 test('Card motion follows the visible print, including aliases and both blind positions',()=>{
- const fronts=[...new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions])]
+ const fronts=[...new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints])]
  assert.equal(motionPath(backArt.deck),undefined)
  assert.equal(motionPath('setup/extra-puppies.webp'),undefined)
  assert.equal(motionPath(faceArt('up')),motionPath(faceArt('implode')))
  assert.equal(motionPath(faceArt('zombie',false)),motionPath(faceArt('defuse')))
  for(const kind of ['duel','god','devil'])assert.equal(motionPath(backArt[kind]),'./motion/duel.mp4')
- const files=[...fronts,backArt.duel].map(print=>'app/'+motionPath(print).slice(2))
+ assert.deepEqual(fronts.filter(file=>!motionPath(file)).sort(),[faceArt('badDecision'),faceArt('revealSteal'),...sufferingPrints,faceArt('trap')].sort())
+ const files=[...fronts,backArt.duel].filter(motionPath).map(print=>'app/'+motionPath(print).slice(2))
  assert.deepEqual(files.sort(),artPaths('app/motion/**/*').sort())
  const hashes=new Set()
  for(const file of files){
@@ -222,11 +232,11 @@ test('Every loop repeats its timeline without copying the video payload',async()
  }
 })
 
-test('Three retained cards match their original prints, clips and opening previews',()=>{
- // One fingerprint per card from the last release before the artwork update (527741d).
+test('Retained prints and the laser Reverse Attack match their clips and opening previews',()=>{
+ // Flip 4 and Take Over retain their 527741d fingerprints. Reverse Attack uses the new laser print.
  const original={
   flip4:'b825266e4e8e9d78eb9c60149deb3d443b1a8917186195e6977e21c374181728',
-  reverse2:'3384bc669901bf8c6c318953dbff068b7cd6b1c0d0a315ae9f781265f9f819be',
+  reverse2:'e700c77aa29f9d8bac5ba5aea4942ef14747d93d59b11676af8464a3f4a145bc',
   takeOver:'74e6fc30a1534805e4f00dbd1309ce8703cc204eee285870b91c0dcab19f7cae',
  }
  const starts=JSON.parse(readFileSync('app/motion-starts.json','utf8'))

@@ -1,4 +1,4 @@
-import {extraPreview,presetFor,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
+import {rageReserves,extraPreview,presetFor,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
 import type {Command,ExtraId,Pack,SetupPreset,View} from '../game/model.ts'
 
 export function deckPreview(r:View){
@@ -9,7 +9,7 @@ export function deckPreview(r:View){
  const pile=total-8*n-reserve
  // The deal cuts before adding hazards. Protected cards can land in the
  // starting hands, in the cut (and return), or elsewhere in the pile.
- const safe=pile-(pool.boom??0)-(pool.implode??0)
+ const safe=pile-(pool.boom??0)-(pool.implode??0)-rageReserves(r.packs,n)
  const cut=r.phase==='lobby'&&r.quick?quickCutSize(safe):0
  let protectedCount=0
  if(cut)for(const key of protectedCards)protectedCount+=pool[key]??0

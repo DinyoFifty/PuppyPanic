@@ -169,7 +169,10 @@ export function containDialogScroll(e:WheelEvent|TouchEvent){
  }
  for(const node of e.composedPath()){
   if(node===root)break
-  if(node instanceof HTMLElement&&node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
+  if(!(node instanceof HTMLElement))continue
+  // Short dialogs may still have a native horizontal artwork scroller.
+  if(node.hasAttribute('data-swipe')&&node.scrollWidth>node.clientWidth&&('touches' in e||e.deltaX))return
+  if(node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
  }
  e.preventDefault()
 }

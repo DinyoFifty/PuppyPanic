@@ -60,6 +60,7 @@ export function eraseSeat(storage:DurableObjectStorage,row:Row|undefined,guest:s
    if(r.earlierLog)r.earlierLog=r.earlierLog.filter(note=>note.for!==member.id)
    // A one-letter nickname must not rewrite letters inside ordinary words.
    if(name)for(const list of [r.log,r.earlierLog??[]])for(const note of list){
+    if(note.actor===member.id)delete note.actor
     const text=note.text
     note.text=text.replaceAll(name,(match,at:number)=>
      /[\p{L}\p{N}]/u.test((text[at-1]??'')+(text[at+match.length]??''))?match:alias)

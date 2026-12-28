@@ -110,6 +110,10 @@ export function soundChange(audio:GameAudio,prev:View|null,v:View){
   audio.chime(event?.kind==='out'?[147,98,...result]:result,false,classic?undefined:{sounds:clips})
   return
  }
+ if(continued&&v.rageHolder&&v.rageHolder!==prev.rageHolder&&event?.kind!=='out'&&prompt?.kind!=='danger'){
+  if(classic)audio.chime(sounds.bark!)
+  else clips.push('bark')
+ }
  if(classic){
   if(prompt?.kind==='danger')audio.chime([240,170,110])
   else if(prompt?.kind==='block'||prompt?.kind==='watch'){
@@ -176,7 +180,7 @@ export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>vo
  // Undo the pile's tilt before translating in screen coordinates.
  const pose=(dx:number,dy:number,angle:number,scale:number)=>
   'rotate(-4deg) translate3d('+dx+'px,'+dy+'px,0) rotate('+angle+'deg) scale('+scale+')'
- let flight:Animation|undefined
+ let flight:Animation|undefined,tuck:Animation|undefined
  const start=()=>{
   window.clearTimeout(timer)
   node.removeEventListener('cardpainted',start)
@@ -186,6 +190,15 @@ export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>vo
    {transform:pose(x*.46,y*.46-22,x<0?7:-7,.79),offset:.52},
    {opacity:1,transform:pose(0,0,4,1)}
   ],{duration:fast?120:300,fill:'both',easing:'cubic-bezier(.25,.6,.35,1)'})
+  // Start both layers on the same paint, even when the incoming video is slow.
+  const under=node.previousElementSibling
+  if(!fast&&under?.classList.contains('underDiscard')&&!under.querySelector('.empty')){
+   tuck=under.animate([
+    {transform:'none'},
+    {transform:'translateX(-14%) rotate(-10deg) scale(.97)',offset:.48},
+    {transform:'translateY(3%) rotate(-4deg) scale(.95)'}
+   ],{duration:300,easing:'ease-in-out',fill:'forwards'})
+  }
   flight.onfinish=finish
  }
  // Offline, blocked or very slow media must never hide a public play.
@@ -199,6 +212,7 @@ export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>vo
   node.removeEventListener('cardpainted',start)
   reduced.removeEventListener('change',finish)
   document.removeEventListener('visibilitychange',finish)
+  tuck?.cancel()
   if(flight){
    flight.onfinish=null
    flight.cancel()
@@ -215,6 +229,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
    const root=layer.current!
    const cancel=()=>{
     for(const animation of root.getAnimations?.({subtree:true})??[])animation.cancel()
+    root.parentElement?.querySelectorAll('.saveRing').forEach(ring=>ring.getAnimations?.().forEach(a=>a.cancel()))
    }
    const reduced=matchMedia('(prefers-reduced-motion: reduce)')
    reduced.addEventListener?.('change',cancel)
@@ -238,6 +253,19 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
    if(paused||document.hidden||root.closest('[data-dragging]')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
    const board=root.parentElement!
    const point=(id:string)=>spot(board,id===r.me?'hand':id)
+   if(r.botTier!==3&&fresh.some(c=>c.kind==='save')){
+    // A placement or revival dialog often covers the pile on the very
+    // same frame as a save. Play one burst on the visible surface.
+    const surface=board.querySelector('dialog[open] .decision')??board.querySelector('[data-spot="discard"]')
+    surface?.querySelectorAll<HTMLElement>('.saveRing').forEach((ring,i)=>{
+     ring.getAnimations().forEach(a=>a.cancel())
+     ring.animate([
+      {opacity:0,transform:'translate(-50%,-50%) scale(.44)'},
+      {opacity:1,offset:.25},
+      {opacity:0,transform:'translate(-50%,-50%) scale(1.25) rotate(40deg)'}
+     ],{duration:520,delay:100+i*75,easing:'ease-out'})
+    })
+   }
    const landing=board.querySelector<HTMLElement>('[data-landing]')?.dataset.landing
    const moves=fresh.slice(r.botTier===3?-1:-4).filter(c=>String(c.seq)!==landing).map(c=>{
      const a=point(c.from),b=point(c.to)

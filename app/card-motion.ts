@@ -12,6 +12,7 @@ export function fitsCompact(width:number,height:number,ratio:number,hand=false){
 }
 
 export function motionPath(print:string){
+ if(/^cards\/(trap|badDecision|suffer|suffer-party|revealSteal)\.webp$/.test(print))return
  // Resolve from visible artwork only. Both blind duel positions use duel.mp4.
  const match=/^(?:cards\/([\w-]+)|backs\/(duel))\.webp$/.exec(print)
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined

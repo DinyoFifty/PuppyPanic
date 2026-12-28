@@ -48,7 +48,7 @@ export function finalTwins(r:Room){
 }
 export const needsDead=(k?:Key)=>k==='feed'||k==='grave'||k==='haunt'
 export const autoDiscard=(r:Room,k:Key)=>needsDead(k)&&finalTwins(r)
-const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology','twins'])
+const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology','twins','trap'])
 export function recoverable(r:Room,committed?:Set<number>){
  const counts=new Map<Key,number>()
  r.discard.forEach((k,i)=>{
