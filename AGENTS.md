@@ -1,35 +1,36 @@
 # Puppy Panic
 
-## Scope and startup
+## Scope
 
-- Verify the repository, active branch and baseline SHA before editing. Verify any supplied anchors and stop on unresolved mismatches.
-- Respect the requested scope and no-touch boundaries. State material assumptions and blockers. Never infer permission to expand scope or publish.
-- Read relevant documentation in docs/ and inspect affected code before editing.
+- Before editing, verify the repository, branch, HEAD and any supplied references. Note existing changes and preserve them. Resolve mismatches before proceeding.
+- Respect scope and no-touch boundaries. Read-only audits end with findings. Never commit, push or deploy without user approval.
+- Find the relevant code and documentation with `rg`. Read focused sections and reuse current findings. Recheck when the source changes or evidence conflicts.
 
-## Context efficiency
+## Codex and Gemini Helium
 
-- Use rg or grep to locate symbols, then read narrow ranges (prefer at most 80 lines or 4,096 bytes per read). Avoid unnecessary full-file dumps and repeated reads.
-- Redact logs first. Prefer concise command summaries, preserving exit codes and actionable errors. Mark truncation.
-- Keep responses concise but include changed paths, verification evidence and blockers.
+- Codex handles routine tasks directly and owns implementation, verification and reporting.
+- Use T3 Code’s `delegate_task` for Gemini Helium when requested, required by task-specific instructions, or when a separate investigation or review saves meaningful work. Share findings with file and line references. Codex verifies material findings.
+- When collaborating, assign distinct tasks. Reserve independent checks of the same issue for high-risk work or explicit requests. If Gemini is unavailable, report it and continue independent work. Dev recording reviews still require both reviewers under `work/preview/AGENTS.md`.
 
-## Development
+## Changes
 
-- Plan risky changes to state, persistence, networking, privacy and releases. Identify invariants and focused checks.
-- Fix the underlying issue in a targeted pass. Inspect shared components and affected sibling interactions, including card prompts and special card backs.
-- Preserve existing gameplay rules, hidden information, bot behavior, multiplayer synchronization and room persistence unless explicitly asked to change them.
-- Preserve visual identity, artwork, mobile Safari safe areas, scrolling, HUD positioning and card interactions. Use original or licensed artwork and check contrast.
-- Avoid unnecessary dependencies, duplicate code, temporary files and unrelated refactors. Use external design or development resources only as needed; do not permanently install them without approval.
-- Never hand-edit generated builds or lockfiles, mask errors, silently mock behavior, weaken tests, remove telemetry safeguards or rewrite history.
-- Protect secrets and personal information. Redact logs and crop or irreversibly blur sensitive AutoFill information in fixtures.
+- Identify risks and invariants before changing state, networking, privacy or releases. Fix the cause and check related behavior. Avoid unrelated refactors, duplicate code and unnecessary dependencies. Get approval for permanent external tooling.
+- Preserve gameplay, hidden information, bots, synchronization, saved rooms and visual identity unless the task changes them. Use original or licensed artwork.
+- Protect secrets and personal data. Redact logs and remove sensitive AutoFill details from fixtures by cropping or irreversible blurring. Never bypass telemetry safeguards, hide failures, silently mock behavior, weaken tests, hand-edit generated builds or lockfiles, or rewrite history.
 
-## Verification and release gate
+## Verification
 
-- At the end of each implementation stage, confirm all requirements are met. Review git status, changed paths and git diff --check against the pre-edit baseline for unintended changes, duplicate code, unnecessary dependencies and temporary artifacts.
-- Run applicable lint, TypeScript, unit, integration, Worker and production build checks in docs/development.md. Add targeted regression tests where coverage is insufficient. Reuse valid results and rerun affected checks after changes.
-- Verify gameplay, bots, multiplayer synchronization, room persistence and mobile Safari. Check affected mobile and desktop layouts, card interactions, prompts, overlays, animations and scrolling. Test new cards against existing cards and expansion mechanics.
-- Fix regressions introduced by the stage without unrelated changes.
-- When authorized and required checks pass, commit and push to main with a descriptive message. Verify applicable Pages and Worker deployments and the intended live changes. Do not redeploy unaffected services unnecessarily.
-- Confirm a clean repository with no temporary tooling, external design resources or installation artifacts.
-- Report completed changes, passed/failed/skipped checks, regressions and fixes, final commit SHA, live deployment status and remaining issues. Distinguish local from live verification; never claim success without evidence.
-- For read-only audits, report findings without modifying, committing, pushing or deploying.
-- Stop on required check or deployment failures and report blockers. Do not start the next stage or unrelated work without user approval.
+For code changes, run applicable checks from [Development](docs/development.md#checks). Reuse passing results while their inputs and environment remain valid. Rerun affected checks after fixes.
+
+- **Instructions or documentation only** — Verify references and examples. Game builds and simulations are unnecessary unless behavior changes.
+- **UI and artwork** — Check affected desktop and mobile Safari layouts, contrast, safe areas, HUD, scrolling, animations, overlays, prompts, card interactions and special backs.
+- **Rules and server** — Test affected card and expansion combinations, bots, hidden information, multiplayer sync, persistence and recovery. Rebuild the Worker before testing changed Worker code.
+- **Cross-cutting changes and releases** — Run the full suite and verify affected flows above.
+
+Add regression coverage where needed. At each stage, review requirements, status, diff and `git diff --check` against the starting state. Remove temporary artifacts and fix regressions. If a required check or deployment fails, report the issue and resolve it before advancing. Get approval before proceeding past an unresolved blocker.
+
+## Release and reporting
+
+For approved releases, commit only intended changes with a descriptive message, push to `main` and verify each affected deployment and the live behavior. Avoid redundant deployments.
+
+Report changed paths, verification evidence, relevant failures or skipped checks and remaining limitations concisely. Distinguish local, dev and live results. Include the commit SHA and deployment status for releases.
