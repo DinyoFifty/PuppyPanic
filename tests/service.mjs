@@ -843,6 +843,33 @@ test('Extra Puppies keeps host choices through saving, eligibility changes and h
  assert.deepEqual((await edit('on','twins',1)).extraPuppies.excluded,['hipBat'])
 })
 
+test('Directory summaries are reused only for the committed room and stamp',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ const sync={publish(){}}
+ const guest=await identity({token:tokens[0]})
+ const row=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
+ const write=db.batch
+ const batch=t.mock.method(db,'batch',async ops=>{
+  // A concurrent join wins the first write. The retry must include that seat.
+  batch.mock.restore()
+  assert.equal(sync.directory,undefined)
+  await api(1,'join',{name:'Peer'})
+  return write(ops)
+ })
+ const res=await dispatch(db,{code,action:'bot'},guest,Date.now(),code,sync)
+ assert.equal(res.status,200)
+ const saved=row(),update=sync.directory
+ assert.equal(update.stamp,saved.stamp)
+ assert.deepEqual(update.seats,directorySeats(saved))
+ assert.deepEqual(update.seats.map(s=>s.summary.name),['Host','Peer'])
+ assert.equal(directorySeats(saved,update),update.seats)
+ assert.deepEqual(directorySeats({...saved,quarantined:1},update),[])
+ assert.deepEqual(directorySeats(saved,{...update,code:'OTHER',seats:[]}),update.seats)
+ await api(2,'join',{name:'Third'})
+ assert.deepEqual(directorySeats(row(),update).map(s=>s.summary.name),['Host','Peer','Third'])
+})
+
 test('Non-team moves wake only other live leases with a version hint, never hand data or poll echoes',async t=>{
  const wait=freshClock(t),code=roomCode(),updates=[]
  const sync={publish:(update,readers)=>updates.push({update,readers})}

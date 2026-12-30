@@ -196,10 +196,10 @@ export class GameRoom extends DurableObject<Env>{
   }catch{notice('storage')}
   return true
  }
- private async sync(code:string,row:Row|undefined){
+ private async sync(code:string,row:Row|undefined,committed?:RoomSync['directory']){
   const sql=this.database().sql
   const scores=sql.exec<Score>('SELECT guest,match,win,score,draws,blasts,tricks,review,finished FROM results').toArray()
-  const seats=directorySeats(row)
+  const seats=directorySeats(row,committed)
   const key=JSON.stringify(seats)
   if(row&&key===this.lastPublished&&!scores.length&&!this.needsSync(row))return
   // A silent disconnect can happen just before the next index refresh. Keep
@@ -211,8 +211,8 @@ export class GameRoom extends DurableObject<Env>{
   this.lastPublished=key
   this.lastSync=row?.touched??0
  }
- private async flush(code:string,row:Row|undefined){
-  try{await this.sync(code,row)}
+ private async flush(code:string,row:Row|undefined,committed?:RoomSync['directory']){
+  try{await this.sync(code,row,committed)}
   catch{
    warn(this.env,this.ctx,'worker.sync')
    // The room commit is already durable. Retry the index from the snapshot
@@ -291,6 +291,8 @@ export class GameRoom extends DurableObject<Env>{
    }else if(!before)return missing()
    const trace=this.events||this.metrics?new RoomTrace(c.action,socket?'socket':'http'):undefined
    const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync,trace,socket)
+   const committed=this.teamSync.directory
+   delete this.teamSync.directory
    const after=this.row()
    if(!after){await this.purge(code);return answer}
    if(after.quarantined&&!before?.quarantined)warn(this.env,this.ctx,'worker.quarantine')
@@ -317,7 +319,7 @@ export class GameRoom extends DurableObject<Env>{
      await this.ctx.storage.setAlarm(deadline)
     // Private edits change neither the directory summaries nor scores.
     if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||this.needsSync(after)){
-     if(!await this.flush(code,after))trace?.flag('retry')
+     if(!await this.flush(code,after,committed))trace?.flag('retry')
     }
    }
    if(c.action==='lobby'&&answer.ok&&after.version!==before?.version){

@@ -9,7 +9,7 @@ import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shift
 import {report,roundOutcome} from './rounds.ts'
 import {capacity,cards,tags,idleCapMs,reconnectGraceMs,soloHost,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
-import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
+import {connected,expiresAt,ownsLease,playerView,presence,quarantine,seatSummaries,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type DirectoryUpdate,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
 function stored(raw:string){
@@ -85,6 +85,7 @@ export function layoutSlots(hand:Item[],layout:string[]){
  return layout.map(id=>slots.get(id)!)
 }
 export type RoomSync={
+ directory?:DirectoryUpdate
  // A cold Worker has no history and simply returns a fresh snapshot.
  privateTail?:{base:number;version:number;latest:Map<string,number>}
  publish:(update:TeamUpdate,readers:Map<string,{tab:string;epoch:number}>)=>void
@@ -536,6 +537,9 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(i>0)await new Promise(resolve=>setTimeout(resolve,Math.random()*8*i))
     continue
    }
+   // Reuse the validated room only after the write succeeds. Presence-only
+   // updates keep the old room data, so read those summaries from storage.
+   if(sync&&!heartbeatOnly)sync.directory={code:r.code,stamp,seats:seatSummaries(r,state)}
    if(trace){
     trace.commit(r,guest)
     if(staleMove)trace.advance='controller'

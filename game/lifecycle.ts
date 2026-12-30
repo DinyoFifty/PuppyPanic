@@ -423,18 +423,22 @@ export function snapshot(row:Row){
  return {room:primary??decode(row.checkpoint,row.code),recovered:!primary}
 }
 // Only public seat metadata crosses from a room to the player directory.
-export function directorySeats(row:Row|undefined){
+export function seatSummaries(room:Room,state:Presence){
  const seats:{guest:string;summary:SavedRoom}[]=[]
- const room=row&&!row.quarantined?snapshot(row).room:null
- if(room&&row){
-  const state=presence(row)
-  const {phase,turn,round,pausedAt,players}=room
-  for(const p of players)if(!p.bot&&!p.away&&!p.removed)seats.push({guest:p.guest,summary:{
-   code:row.code,phase,turn,round,pausedAt,total:players.length,name:p.name,dog:p.dog,
-   leaseEpoch:state.seats[p.id]?.epoch,sleeping:state.sleep!=null
-  }})
- }
+ const {code,phase,turn,round,pausedAt,players}=room
+ for(const p of players)if(!p.bot&&!p.away&&!p.removed)seats.push({guest:p.guest,summary:{
+  code,phase,turn,round,pausedAt,total:players.length,name:p.name,dog:p.dog,
+  leaseEpoch:state.seats[p.id]?.epoch,sleeping:state.sleep!=null
+ }})
  return seats
+}
+export type DirectoryUpdate={code:string;stamp:string;seats:ReturnType<typeof seatSummaries>}
+export function directorySeats(row:Row|undefined,committed?:DirectoryUpdate){
+ if(!row||row.quarantined)return []
+ // Only the exact write that won the transaction can supply the summaries.
+ if(committed&&committed.code===row.code&&committed.stamp===row.stamp)return committed.seats
+ const room=snapshot(row).room
+ return room?seatSummaries(room,presence(row)):[]
 }
 export async function quarantine(db:GameDatabase,row:Row,now:number){
  const out=await db.prepare('UPDATE rooms SET quarantined=1 WHERE code=? AND stamp=? AND quarantined=0').bind(row.code,row.stamp).run()
