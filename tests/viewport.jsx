@@ -22,8 +22,13 @@ const stats={wins:32,games:80,saves:120,tricks:3500,draws:800,deaths:48}
 let release
 window.renderFixture=screen=>{
  release?.()
- const phase=screen==='lobby'?'lobby':['board','longHand','target','single','preview'].includes(screen)?'play':'home'
+ const phase=screen==='lobby'?'lobby':['board','longHand','stealCharm','target','single','preview'].includes(screen)?'play':'home'
  const r={...table,phase}
+ if(screen==='stealCharm'){
+  r.players=players.map(p=>p.id===r.me?{...p,charm:'disguiseCharm'}:p)
+  r.hand=hand.map(c=>c.k==='dog5'?{...c,k:'dog4'}:c)
+  r.legal=r.hand.map(c=>['favor','skip','see','attack'].includes(c.k))
+ }
  if(screen==='longHand'){
   r.hand=[...hand,...hand.map(card=>({...card,id:'extra-'+card.id}))]
   r.legal=r.hand.map(()=>true)

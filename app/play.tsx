@@ -639,6 +639,8 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const copy=multi&&!chaining?stack[stack.length-2]:r.top
  const effect=boosted??(k==='clone'?r.top||undefined:k==='god'?as||undefined:k)
  const me=r.players.find(p=>p.id===r.me)!
+ const canUseStealCharm=me.charm==='disguiseCharm'&&r.active===r.me&&!r.waiting&&!r.prompt&&
+   disguised(stack,r.combos)&&turnPlayers(r).some(q=>validTarget('two',r.me,q,q.count))
  const nowCard=r.hand[boosted?order[order.length-1]:slot]
  const quickPlay=canQueue(r,nowCard.k)&&(!multi||!!boosted)&&!!nowCard.id
  const playable=multi?!incomplete:effect==='twins'?k==='twins'&&r.legal[slot]:r.legal[slot]||quickPlay
@@ -688,11 +690,11 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    </div>
    <button className="circle little" disabled={busy} onClick={clear} aria-label="Clear selection"><X/></button>
   </div>
-  {me.charm==='disguiseCharm'&&r.active===r.me&&!r.waiting&&!r.prompt&&disguised(stack,r.combos)&&
-    turnPlayers(r).some(q=>validTarget('two',r.me,q,q.count))&&<ActionButton action="play" className="big plain" disabled={busy}
+  {(canUseStealCharm||playable)&&<div className="actrow">
+   {canUseStealCharm&&<ActionButton action="play" className="big plain" disabled={busy}
     onClick={async()=>{if(await send({action:'play',slots:order,v:'disguise'}))clear()}}>
     Steal Charm · {multi?'Ask by name':'Random card'}</ActionButton>}
-  {playable&&<div className="actrow">
+   {playable&&<>
     {base&&combo&&<select aria-label="Use God Dog as" disabled={busy} value={pair?'pair':'boost'} onChange={e=>{setPair(e.target.value==='pair');setAim('')}}>
       <option value="boost">Boost by 1</option><option value="pair">Two of a Kind</option>
     </select>}
@@ -707,6 +709,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
     <ActionButton action="play" pendingLabel="Playing…" className="big gold" disabled={busy||(!multi&&k==='god'&&!as)||!!kind&&!chosen||boosted==='twins'&&!sizes.includes(teamSize)}
      onClick={async()=>{if(await send({action:'play',slots:order,v:multi?undefined:as,target:kind?chosen:undefined,
       ...(godBoost&&{boost:true}),...(boosted==='twins'&&{teamSize})}))clear()}}><Play fill="currentColor"/>{action}</ActionButton>}
+   </>}
   </div>}
  </div>
 }

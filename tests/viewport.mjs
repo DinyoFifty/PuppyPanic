@@ -26,6 +26,7 @@ try{
   page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,220))})
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForFunction(()=>window.renderFixture!==undefined)
+  for(const width of mobile?[390]:[900,1400])await stealCharmSelection(page,width)
   if(mobile){
    await handSelection(page,'board')
    await handSelection(page,'longHand')
@@ -100,6 +101,28 @@ try{
 }
 assert.deepEqual(failures,[])
 console.log(engine,'passed',sizes.length*2,'viewports')
+
+async function stealCharmSelection(page,width){
+ await page.setViewportSize({width,height:820})
+ await page.evaluate(async()=>{
+  window.renderFixture('stealCharm')
+  await document.fonts.ready
+ })
+ const dock=page.locator('.actionDock')
+ const dogs=page.locator('.rack').getByRole('button',{name:/Pup-Kin/})
+ for(const [count,action] of [[1,'Random card'],[2,'Ask by name']]){
+  for(let i=0;i<count;i++)await dogs.nth(i).click()
+  const title=dock.locator('h3')
+  assert.equal(await title.innerText(),count===1?'Pup-Kin':'Two of a Kind')
+  assert.ok(await title.evaluate(el=>el.offsetHeight<=parseFloat(getComputedStyle(el).lineHeight)+1),
+   'Steal Charm squeezed the selection title at '+width+'px')
+  assert.deepEqual((await page.evaluate(measure,'hand')).errors,[])
+  assert.equal(await dock.locator('.chooseTarget').count(),count-1)
+  await dock.getByRole('button',{name:'Steal Charm · '+action}).click()
+  await dock.waitFor({state:'detached'})
+  assert.deepEqual(await page.evaluate(()=>window.lastChoice),{action:'play',slots:count===1?[5]:[5,6],v:'disguise'})
+ }
+}
 
 async function handSelection(page,screen){
  await page.setViewportSize({width:393,height:635})
