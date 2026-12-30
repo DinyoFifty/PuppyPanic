@@ -1,16 +1,16 @@
-import {rageReserves,extraPreview,presetFor,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
-import type {Command,ExtraId,Pack,SetupPreset,View} from '../game/model.ts'
+import {rageReserves,changeExtras,extraRows,lobbyExtras,presetFor,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
+import type {Command,ExtraChoice,Pack,SetupPreset,View} from '../game/model.ts'
 
 export function deckPreview(r:View){
  const n=Math.max(2,r.players.length)
  const pool=tableCounts(r,n)
  const total=Object.values(pool).reduce((sum,count)=>sum+count,0)
  const reserve=pool.tower?towerSize:0
- const pile=total-8*n-reserve
+ const pile=total-8*n-reserve-(pool.pugMother?2:0)
  // The deal cuts before adding hazards. Protected cards can land in the
  // starting hands, in the cut (and return), or elsewhere in the pile.
  const safe=pile-(pool.boom??0)-(pool.implode??0)-rageReserves(r.packs,n)
- const cut=r.phase==='lobby'&&r.quick?quickCutSize(safe):0
+ const cut=r.phase==='lobby'&&r.quick?quickCutSize(safe,r):0
  let protectedCount=0
  if(cut)for(const key of protectedCards)protectedCount+=pool[key]??0
  const maxReturned=Math.min(cut,protectedCount)
@@ -21,7 +21,7 @@ export function deckPreview(r:View){
 export type Toggle=
  | {action:'revive'|'curse'|'meter'|'combos'|'quick'|'untimed'|'full'}
  | {action:'pack';pack:Pack}
- | {action:'extraPuppies';v:'on'|'off';target?:ExtraId|'all'}
+ | {action:'extraPuppies';v:'on'|'off';target?:ExtraChoice|'all'}
 type SetupCommand=Toggle|{action:'first';target:string}|{action:'reaction';v:string}|{action:'preset';preset:SetupPreset}
 export type SwitchDraft=SetupCommand & {checked?:boolean}
 
@@ -36,17 +36,7 @@ export function previewSetup(room:View,drafts:SwitchDraft[]):View{
   else if(c.action==='first'){
    if(r.players.some(p=>p.id===c.target))r.first=c.target
   }else if(c.action==='extraPuppies'){
-   const enabled=c.v==='on',current=r.extraPuppies??{enabled:false,excluded:[]}
-   if(!c.target)r.extraPuppies={...current,enabled}
-   else if(current.enabled){
-    const excluded=new Set(current.excluded)
-    for(const {id,eligible} of extraPreview(current,r.players.length)){
-     if(!eligible||c.target!=='all'&&c.target!==id)continue
-     if(enabled)excluded.delete(id)
-     else excluded.add(id)
-    }
-    r.extraPuppies={enabled:true,excluded:[...excluded]}
-   }
+   Object.assign(r,changeExtras(r,c.v==='on',c.target))
   }else if(c.checked!==undefined){
    if(c.action==='pack'){
     if(c.checked!==r.packs.includes(c.pack))r.packs=c.checked?[...r.packs,c.pack]:r.packs.filter(k=>k!==c.pack)
@@ -80,9 +70,10 @@ function confirmed(r:View,c:SetupCommand){
  if(c.action==='preset')return
  if(c.action==='pack')return r.packs.includes(c.pack)
  if(c.action!=='extraPuppies')return !!r[c.action]
- if(!c.target)return !!r.extraPuppies?.enabled
- if(!r.extraPuppies?.enabled)return
- return extraPreview(r.extraPuppies,r.players.length).find(row=>row.id===c.target&&row.eligible)?.selected
+ const enabled=lobbyExtras(r).enabled
+ if(!c.target)return enabled
+ if(!enabled)return
+ return extraRows(r).find(row=>row.id===c.target&&row.eligible)?.selected
 }
 
 function sameLobby(r:View|null,origin:View):r is View{

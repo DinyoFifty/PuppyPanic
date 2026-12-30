@@ -1,7 +1,7 @@
 import {socketUrl,debug} from '../game/build.ts'
 import {validDraft} from '../game/draft.ts'
 import type {TeamUpdate} from '../game/model.ts'
-import {awardKeys,cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
+import {isCharm,isHex,awardKeys,cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
 import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
 import {telemetry} from './telemetry.ts'
@@ -268,6 +268,7 @@ export function validView(v:View){
  const rows=v.players
  if(!Array.isArray(rows)||!rows.length||rows.length>capacity()||
     !rows.every(p=>p&&typeof p.id==='string'&&p.id&&typeof p.name==='string'&&validAvatar(p.dog)&&
+     (p.charm===undefined||isCharm(p.charm))&&(p.hex===undefined||isHex(p.hex))&&
      (p.hipBat==null||count(p.hipBat)&&p.hipBat>0&&!p.dead)&&
      (p.claim?.remaining==null||count(p.claim.remaining)&&p.claim.remaining>=1&&p.claim.remaining<=((v.deckVersion??0)>=13?4:2))&&
      (p.session==null||[p.session.rounds,p.session.saves,p.session.played].every(count))&&
@@ -292,6 +293,7 @@ export function validView(v:View){
  if(v.watchedBooms!==undefined&&(v.spectator||v.phase!=='play'||!Array.isArray(v.watchedBooms)||!v.watchedBooms.length||
     v.watchedBooms.length>v.pile||v.watchedBooms.some((at,i)=>!count(at)||at>=v.pile||i>0&&at<=v.watchedBooms![i-1]||
      v.revealed?.some(x=>x.at===at))))return false
+ if(v.sight!==undefined&&(!Object.hasOwn(cards,v.sight)||v.spectator||!v.players?.some(p=>p.id===v.me&&!p.dead&&!p.cursed&&p.charm==='sightCharm')))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
     !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
     v.revivalsOver!==undefined&&(v.revivalsOver!==true||!v.revive||!v.teams?.length)||

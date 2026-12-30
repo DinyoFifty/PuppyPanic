@@ -394,7 +394,7 @@ export class GameAudio{
    const gain=this.connect(ctx,source,start,start+length/1000,sound)
    gain.gain.setValueAtTime(.15,start)
    source.start(start,offset/1000,length/1000)
-   start+=sound==='blast'||sound==='implode' ? .58 : sound==='play' ? .07 : .18
+   start+=sound==='blast'||sound==='implode'||sound==='puptomic' ? .58 : sound==='play' ? .07 : .18
   }
  }
  menuEffect(key:string|null,fallback:'tap'|'toggle',off:boolean){
@@ -411,12 +411,13 @@ export class GameAudio{
   this.stopVoices(true,false,true)
   this.makeSpace(1)
   const [offset,length]=menuClips[key],now=ctx.currentTime
-  const rate=off?1.22:1
+  const softOff=off&&(key==='puptomic'||key==='implode'||key==='magic')
+  const rate=off&&!softOff?1.22:1
   const source=ctx.createBufferSource()
   source.buffer=buffer
   source.playbackRate.value=rate
   const gain=this.connect(ctx,source,now,now+length/1000/rate,'menu')
-  gain.gain.setValueAtTime(off ? .095 : .14,now)
+  gain.gain.setValueAtTime(softOff ? .056 : off ? .095 : .14,now)
   source.start(now,offset/1000,length/1000)
  }
  chime(notes:number[],fastBot=false,options?:{length:number;gap:number;menu?:MenuSound;off?:boolean}|{sounds:Sound[]}){

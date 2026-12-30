@@ -7,7 +7,7 @@ import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
 import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks,type Room} from './engine.ts'
 import {report,roundOutcome} from './rounds.ts'
-import {capacity,cards,tags,idleCapMs,reconnectGraceMs,soloGraceMs,soloHost,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
+import {capacity,cards,tags,idleCapMs,reconnectGraceMs,soloHost,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
@@ -19,7 +19,7 @@ const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
 // Only player writes renew a running table. Late disconnects keep the
 // original sleep anchor. Explicit host saves retain the full phase TTL.
 function roomDeadline(r:Room,at:number,sleep?:number){
- return r.phase==='play'&&r.pausedAt==null?Math.min(at,sleep??at)+(soloHost(r)?soloGraceMs:reconnectGraceMs):expiresAt(r.phase,at)
+ return r.phase==='play'&&r.pausedAt==null?Math.min(at,sleep??at)+reconnectGraceMs:expiresAt(r.phase,at)
 }
 const card=(k:unknown):k is Key=>typeof k==='string'&&Object.hasOwn(cards,k)
 // Keep optional results out of older reports and never echo unchecked JSON.

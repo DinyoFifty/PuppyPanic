@@ -1,3 +1,4 @@
+import {spells} from '../game/model.ts'
 import {extendedClip,loopStarts,passes} from './clip-loop.ts'
 
 // Imported only for eligible prints. Vite emits URLs here, not in Home or the table.
@@ -12,7 +13,8 @@ export function fitsCompact(width:number,height:number,ratio:number,hand=false){
 }
 
 export function motionPath(print:string){
- if(/^cards\/(trap|badDecision|suffer|suffer-party|revealSteal)\.webp$/.test(print))return
+ if(spells.some(k=>print===`cards/${k}.webp`))return
+ if(/^cards\/(trap|badDecision|suffer|suffer-party|peek-recon|revealSteal|puptomic)\.webp$/.test(print))return
  // Resolve from visible artwork only. Both blind duel positions use duel.mp4.
  const match=/^(?:cards\/([\w-]+)|backs\/(duel))\.webp$/.exec(print)
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined

@@ -53,7 +53,9 @@ export function placement(r:Room,at:number,k:Key,witnesses:string[],placer:strin
  for(const p of actors(r))if(witnesses.includes(p.id))remember(r,p,[k],at)
 }
 export function known(r:Room,p:Seat,i=0):Key|undefined{
- if((!i||r.choices.includes('flip4'))&&faceUp(r,i))return r.deck[i]
+ if(faceUp(r,i))return r.deck[i]
+ // A replacement bot or a new team can inherit a marker without a memory map.
+ if(r.watchedBooms?.[p.id]?.includes(i))return 'boom'
  return r.known?.[p.id]?.[i]
 }
 export const hazard=(k?:Key)=>k==='up'||k==='boom'

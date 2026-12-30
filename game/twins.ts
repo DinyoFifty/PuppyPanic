@@ -168,6 +168,8 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
   }
   if(p.cursed)team.cursed=true
   if(p.curseUntilDraw)team.curseUntilDraw=true
+  if(p.charm)team.charm??=p.charm
+  if(p.hex)team.hex??=p.hex
   if(p.hipBat)team.hipBat=(team.hipBat??0)+p.hipBat
   if(p.barking){
    if(team.barking)team.extraBarking=true
@@ -200,7 +202,7 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  if(tower)delete r.stash
  for(const p of members){
   p.hand=[];p.cause=null
-  delete p.layout;delete p.tower;delete p.hipBat;delete p.barking;delete p.claim
+  delete p.layout;delete p.tower;delete p.hipBat;delete p.charm;delete p.hex;delete p.barking;delete p.claim
   delete p.cursed;delete p.curseUntilDraw;delete p.outTurn
  }
  for(let i=0;i<extra;i++)r.discard.push('twins')

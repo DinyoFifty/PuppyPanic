@@ -26,9 +26,11 @@ export function SettingsPanel({awake,setAwake,motion,animations,setAnimation,cus
  return <div className="effectSettings">
   <Setting name="Visual Effects" hint="Turn all animations on or off." on={motion} change={setMotion}/>
   <div className="animationChoices">
-   <Setting name="Card Animation" hint="Play card scenes and animate card movement."
-    disabled={!motion} on={animations.cards} change={on=>setAnimation('cards',on)}/>
-   <Setting name="UI Animation" hint="Show the Start Game shine, switch bounce and other interface effects."
+   <Setting name="Animated Artwork" hint="Bring the illustrations on your cards to life."
+    disabled={!motion} on={animations.artwork} change={on=>setAnimation('artwork',on)}/>
+   <Setting name="Card Movement" hint="Animate deals, draws, steals, shuffles and flips."
+    disabled={!motion} on={animations.movement} change={on=>setAnimation('movement',on)}/>
+   <Setting name="Interface Animations" hint="Animate buttons, menus, Defuse bursts and victory celebrations."
     disabled={!motion} on={animations.ui} change={on=>setAnimation('ui',on)}/>
   </div>
   {typeof navigator!=='undefined'&&navigator.wakeLock&&<Setting name="Keep screen awake" hint="During active rounds, when your device allows it." on={awake} change={setAwake}/>}
@@ -53,7 +55,7 @@ export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;
  const mixed=reactionTypes.some(k=>rules[k]!==rules.attack)
  const choices=<><option value="hold">When playable</option><option value="always">Always ask</option><option value="never">Auto-pass</option></>
  return <div className="prefs">
-  <p>Choose when to see a Nope prompt and how your hand looks. Only you can see these settings.</p>
+  <p>Choose when to see Nope prompts.</p>
   <label htmlFor="allNope">All plays</label>
   <select id="allNope" value={mixed?'mixed':rules.attack||'hold'} onChange={e=>change(reactionTypes,e.target.value)}>
    {mixed&&<option value="mixed" disabled>Custom by card</option>}{choices}

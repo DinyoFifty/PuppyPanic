@@ -8,13 +8,13 @@ See the [copyright notice](../LICENSE) for the scope of use.
 
 ## What can appear
 
-There are 56 registered IDs. A five-seat deal with all packs, revivals, the
-optional curse and all seven Extra Puppies has 52 distinct deck IDs.
+There are 70 registered IDs. A five-seat deal with all packs, revivals
+and all nine Extra Puppies has 66 distinct deck IDs.
 The two mat cards, the face-up state and a compatibility ID account for the
 rest. Smaller rooms and switches change the pool. The row and column numbers
 below refer to the earlier inventory.
 
-The 56 game keys use 55 base faces. The face-up key `up` displays the same
+The 70 game keys use 69 base faces. The face-up key `up` displays the same
 `implode.webp` as the first draw, with an orientation marker. The three
 Exploding Puppy prints are `boom.webp` (lab), `boom-house.webp` and
 `boom-car.webp`. A match selects its starting scene. Repeated hazards in
@@ -28,8 +28,8 @@ full table and how older saved rounds differ.
 | Row.column | Pool or family | ID | Name | Availability or shared use |
 | --- | --- | --- | --- | --- |
 | 1.1 | Base / Zombie | `boom` | Exploding Puppy | Shared hazard count across Base, Imploding and Streaking |
-| 1.2 | Base / Zombie | `defuse` | Defuse | Rage adds 1 to 2 regular saves with revivals on |
-| 1.3 | Base / Zombie | `zombie` | Zombie Defuse | Same ID when revivals are off, with the regular Defuse print and scene |
+| 1.2 | Base / Zombie | `defuse` | Defuse | Legacy regular save, including saved version 16 Rage deals |
+| 1.3 | Base / Zombie | `zombie` | Zombie Defuse | Includes 1 to 2 extra copies with Rage. Uses the regular Defuse print and scene when revivals are off |
 | 1.4 | Base / Zombie | `attack` | Attack (2×) |  |
 | 1.5 | Base / Zombie | `haunt` | Attack of the Dead | Requires revival and 3+ players |
 | 1.7 | Base / Zombie | `skip` | Skip |  |
@@ -60,7 +60,7 @@ full table and how older saved rounds differ.
 | 5.4 | Streaking | `swap` | Swap Top and Bottom |  |
 | 5.5 | Streaking | `garbage` | Garbage Collection |  |
 | 5.6 | Streaking | `mark` | Mark | Barking can reduce the copy count |
-| 5.7 | Streaking | `curse` | Curse of the Dog Butt | Separate optional switch, off by default |
+| 5.7 | Extra Puppies | `curse` | Curse of the Dog Butt | 1 to 2 |
 | 6.1 | Barking | `bark` | Barking Puppy |  |
 | 6.2 | Barking | `tower` | Tower of Power |  |
 | 6.3 | Barking | `personal` | Personal Attack (3×) |  |
@@ -83,20 +83,34 @@ full table and how older saved rounds differ.
 | Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 2 |
 | Extra | Extra Puppies | `plusPlus` | Plus Plus | 1 to 2 |
 | Extra | Extra Puppies | `twins` | [Twins](rules.md#twins) | 0 to 3 |
+| Extra | Extra Puppies | `puptomic` | Puptomic Bomb | 1 |
+| Spell | Curse You! | `sightCharm` | Bottom Peek Charm | 1 |
+| Spell | Curse You! | `bottomCharm` | Bottom Draw Charm | 1 |
+| Spell | Curse You! | `transformCharm` | Defuse Charm | 1 |
+| Spell | Curse You! | `disguiseCharm` | Steal Charm | 1 |
+| Spell | Curse You! | `givingCurse` | Extra Favor Curse | 1 |
+| Spell | Curse You! | `willCurse` | Last Will Curse | 1 |
+| Spell | Curse You! | `excessCurse` | Play or Pay Curse | 1 |
+| Spell | Curse You! | `shrinkCurse` | Shrinking Curse | 1 |
+| Spell | Curse You! | `peekOne` | Peek | 2 |
+| Spell | Curse You! | `pugQueen` | Fairy Pug Queen | 1 |
+| Spell | Curse You! | `pugMother` | Fairy Pug Mother | 1 |
+| Spell | Curse You! | `moveOne` | Move One | 1, or 2 at seven or more seats |
+| Spell | Curse You! | `rotate` | Rotate | 1 |
 
-Shuffle NOW (`now`) is the only shuffle card. Other effects can also shuffle the deck. Catomic Bomb, Bury and Reveal the Future have
-no active entries and no assets here. Turning off revivals displays
+Puptomic Bomb and Curse of the Dog Butt are opt-in cards. Puptomic Bomb uses a static puppy adaptation of the supplied mushroom cloud reference with a paw and fuse emblem. Exclude Bury, Reveal the Future (3×), Hip Cat, original Twins, Robin Hood, Battle Hamster, regular Shuffle and Creepy Peeky from future card suggestions. This leaves the current Puppy Panic variants in play.
+Turning off revivals displays
 the regular Defuse illustration and name for `zombie` without changing the deal.
 
 ## Web exports and visibility
 
-The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 58 fronts, two backs and card guide.
+The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 73 fronts, two backs and card guide.
 
 The 500 × 700 WebP prints use the reviewed Puppy Panic artwork. Match the
 corner emblem, title and frame in each still, animation and opening preview.
 Shuffle, Clairvoyance, Feed the Dead and Alter the Future NOW use a white
 paw on a pink collar tag. See the Future shows either 3× or 5×.
-Keep all 58 fronts and both backs in the hash list.
+Keep all 73 fronts and both backs in the hash list.
 Twins uses the original conjoined-puppy scene with a matching pair of puppies
 in the corner emblem. Hidden Twins use the regular blue back.
 The guide and game use the same prints. Small hand and discard cards add a
@@ -110,9 +124,9 @@ The player's own visible hand, authorized future prompts, public face-up draw ca
 
 ## Card animation
 
-Rage Puppies has four unique cards with five static prints. It also uses existing faces for [shared cards and extra saves](rules.md#rage-puppies). Shared Suffering uses the family portrait or the party puppy, chosen once per match for all players. Both are visible in the deck guide. Booby Trap Puppy, Bad Decision, Shared Suffering and the Rage holder badge (`public/rage-puppy.webp`) use puppy adaptations of the supplied references. Reveal & Steal adapts the supplied heist scene with a masked puppy. These prints carry a single emblem and title. Card help contains the rules. The holder badge is separate from the deck.
+Rage Puppies has four unique cards with five static prints. It also uses existing faces for [shared cards and extra saves](rules.md#rage-puppies). Shared Suffering uses the family portrait or the party puppy, chosen once per match for all players. Both are visible in the deck guide. Booby Trap Puppy, Bad Decision, Shared Suffering and the Rage holder badge (`public/rage-puppy.webp`) use puppy adaptations of the supplied references. Reveal & Steal adapts the supplied heist scene with a masked puppy. These prints carry a single emblem and title. Card help contains the rules. The holder badge is separate from the deck. Its updated illustration adapts the gray puppy to the avatar style using OpenAI image generation, with a larger face and a cream outline for the 28 px badge.
 
-The game sets the top titles of the five Rage prints and Reverse Attack with Bebas Neue Regular outlines in `app/print-titles.svg`. Each row covers the same title area on a 500 × 700 print, above both the still and motion layers. The bottom captions use the usual game font. See `public/licenses/BebasNeue-OFL.txt`.
+The game sets the top titles of the five Rage prints, Reverse Attack and six renamed Curse You! spells with Bebas Neue Regular outlines in `app/print-titles.svg`. Each row covers the same title area on a 500 × 700 print, above both the still and motion layers. The bottom captions use the usual game font. See `public/licenses/BebasNeue-OFL.txt`.
 
 The 53 face animations and the shared duel back in `app/motion/` use silent
 H.264 at 320 × 448 and 30 fps with metadata before the video data.
@@ -193,13 +207,19 @@ frame ready for display. Both blind positions always use the same duel art.
 The normal print remains available if media is unavailable, still loading
 on a cold connection or playback is blocked.
 
-In Home Settings, Visual Effects is the synced master. Card Animation controls
-scenes, the deck reflection and card movement. UI Animation controls button
-effects, switches, counters and other interface motion. Each guest's browser
-remembers both choices separately. Card Animation defaults to off and UI
-Animation defaults to on. Turning off the master
-or requesting reduced motion keeps the original artwork and suppresses both
-kinds of motion without changing the saved choices.
+In Home Settings, Visual Effects is the synced master switch. Each guest’s
+browser remembers three independent choices.
+
+- **Animated Artwork** plays scenes inside cards.
+- **Card Movement** animates dealing, draws, steals, hand sorting, the deck
+  reflection, shuffling, flips and other changes to the pile.
+- **Interface Animations** covers menus, counters, buttons, Defuse rings,
+  the Puptomic Bomb impact ring and victory celebrations.
+
+The first two start off and inherit any saved Card Animation choice.
+Interface Animations starts on and keeps the previous UI setting. Turning off
+Visual Effects or requesting reduced motion suppresses all three without
+changing the saved choices. Turn indicators and countdowns remain visible.
 
 To replace a scene, keep the print's filename stem and use MP4 fast start.
 For a one-time entrance, encode exactly two closed keyframes, at zero and
@@ -211,6 +231,8 @@ positions on mobile and desktop. Home should load no animation files.
 
 ## Sources and permissions
 
+The 13 [Curse You!](rules.md#curse-you) cards use 14 stills with new corner symbols and Bebas Neue lettering. All 14 prints adapt the owner’s supplied photos and screenshots with OpenAI image generation. Move One uses the castle scene. The guide shows both Peek illustrations. Each match uses one for all copies so the artwork cannot identify an individual card. The font license is in [BebasNeue-OFL.txt](../public/licenses/BebasNeue-OFL.txt).
+
 The owner selected the third Puppy Panic art review for this deck. The new
 puppy emblems were generated for this game and the NOW tag was drawn for
 these prints. Dig Deeper retains its original scene with the new digging
@@ -221,7 +243,7 @@ uses the original encoding settings for these two cards.
 
 The phone logo in `public/puppies-small.webp` is a 544-pixel copy of `public/puppies.webp`. The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.
 
-The [font licenses](../public/fonts/) cover Lilita and Nunito. The [Lucide notice](../public/licenses/lucide.txt) covers the icons. The effects in `app/table-sounds.mp3` and `app/menu-sounds.mp3` were generated with OpenAI Sound and edited for this game. The menu recording includes breed-inspired dog sounds, the Rage Puppies switch growl and shorter edits of matching card effects. Keep the clip times in `app/sounds.ts` in sync with both recordings. The original interface and fallback tones come from `app/audio.ts`.
+The [font licenses](../public/fonts/) cover Lilita and Nunito. The [Lucide notice](../public/licenses/lucide.txt) covers the icons. Most effects in `app/table-sounds.mp3` and `app/menu-sounds.mp3` were generated with OpenAI Sound and edited for this game. The dev version uses a 1.74-second cut at 1:10.115 from [Atserc’s animation](https://www.youtube.com/watch?v=00zT--4tP5Y&t=70s) for Imploding Puppy in both recordings. Confirm permission before publishing that sample. Curse You! uses its own 600 ms spell sound from OpenAI Sound. Disabling the expansion plays it at 40% gain with unchanged pitch. Curse of the Dog Butt keeps its separate effect. The menu recording includes breed-inspired dog sounds, the Rage Puppies switch growl and shorter edits of matching card effects. Keep the clip times in `app/sounds.ts` in sync with both recordings. The original interface and fallback tones come from `app/audio.ts`.
 
 ## Checking a change
 

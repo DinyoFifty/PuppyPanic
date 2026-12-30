@@ -1,5 +1,5 @@
 import type {Room} from './engine.ts'
-import type {Key} from './model.ts'
+import {needsDead,type Key} from './model.ts'
 import {entities} from './entities.ts'
 
 // A pile is still an array of keys for saved games. Positions refer to physical
@@ -46,13 +46,12 @@ export function putAt(r:Room,i:number,k:Key){
 export function finalTwins(r:Room){
  return r.revive&&!!r.teams?.length&&entities(r).filter(p=>!p.dead).length<=2
 }
-export const needsDead=(k?:Key)=>k==='feed'||k==='grave'||k==='haunt'
-export const autoDiscard=(r:Room,k:Key)=>needsDead(k)&&finalTwins(r)
+export const retiredFromPile=(r:Room,k:Key)=>needsDead(k)&&finalTwins(r)
 const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology','twins','trap'])
 export function recoverable(r:Room,committed?:Set<number>){
  const counts=new Map<Key,number>()
  r.discard.forEach((k,i)=>{
-  if(!committed?.has(i)&&!excluded.has(k)&&!autoDiscard(r,k)&&!r.archaeologyClones?.includes(i))counts.set(k,(counts.get(k)??0)+1)
+  if(!committed?.has(i)&&!excluded.has(k)&&!retiredFromPile(r,k)&&!r.archaeologyClones?.includes(i))counts.set(k,(counts.get(k)??0)+1)
  })
  return counts
 }

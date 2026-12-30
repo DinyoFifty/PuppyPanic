@@ -4,11 +4,24 @@ import {read,save,remove} from './identity.ts'
 import {decodeOptions,options,parseOptions,type PreferenceCommand,type PreferenceRecord,type Options} from '../game/preferences.ts'
 
 type Transport=(cmd:PreferenceCommand)=>Promise<PreferenceRecord|null>
-export type AnimationChoices={cards:boolean;ui:boolean}
+export type AnimationChoices={artwork:boolean;movement:boolean;ui:boolean}
+export const animationKeys=(prefix:string)=>({
+ cards:prefix+'.cards',artwork:prefix+'.artwork',movement:prefix+'.movement',ui:prefix+'.ui'
+})
+export const visitorAnimations=animationKeys('visitor')
+export function readAnimations(keys:ReturnType<typeof animationKeys>):AnimationChoices{
+ // The former Card Animation switch seeds both choices until each is saved.
+ const legacy=read(keys.cards)==='1'
+ const choice=(key:string)=>{
+  const value=read(key)
+  return value==='1'||(value!=='0'&&legacy)
+ }
+ return {artwork:choice(keys.artwork),movement:choice(keys.movement),ui:read(keys.ui)!=='0'}
+}
 type Pending={settings:Options;raw?:string}
 export class PreferenceStore{
  readonly key:string
- readonly animationKeys:Record<keyof AnimationChoices,string>
+ readonly animationKeys:ReturnType<typeof animationKeys>
  private pendingKey:string
  private id:string
  private request:Transport
@@ -22,7 +35,7 @@ export class PreferenceStore{
   this.id=playerId
   this.request=request
   this.key='preferences.'+playerId
-  this.animationKeys={cards:this.key+'.cards',ui:this.key+'.ui'}
+  this.animationKeys=animationKeys(this.key)
   this.pendingKey='pendingPreferences.'+playerId
   const marker=read(this.pendingKey),raw=read(this.key)
   const local=decodeOptions(raw,marker==='1')
@@ -36,7 +49,7 @@ export class PreferenceStore{
  }
  // Local to this guest and browser. Only the master belongs in the synced options.
  get animations():AnimationChoices{
-  return {cards:read(this.animationKeys.cards)==='1',ui:read(this.animationKeys.ui)!=='0'}
+  return readAnimations(this.animationKeys)
  }
  // If both reads fail, preserve the existing seat's rules on rejoin.
  get reactions(){return this.loaded?this.value.reactions:undefined}

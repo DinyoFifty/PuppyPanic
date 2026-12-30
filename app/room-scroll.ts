@@ -216,15 +216,21 @@ export function preserveRoomScroll(el:HTMLElement){
  }
 }
 
-// Run once when a selection opens. The hand keeps its natural height so
-// clearing a selection immediately removes its scroll range, even at the end.
-export function revealHandPrompt(panel:HTMLElement|null){
- const main=panel?.closest('main')
- if(!main||!panel||main.querySelector('dialog[open]'))return
+// Anchor the rows before paint. Measuring the rack's bottom includes changes
+// to its top padding and any scroll clamping the browser already did on close.
+export function revealHandPrompt(rack:HTMLElement,previousBottom:number,card?:HTMLElement){
+ const main=rack.closest('main')
+ if(!main||main.querySelector('dialog[open]'))return
  const style=getComputedStyle(main)
  const inner=style.overflowY==='auto'
  const scroller=inner?main:document.scrollingElement
  if(!scroller)return
+ const shift=Math.round(rack.getBoundingClientRect().bottom-previousBottom)
+ const panel=rack.parentElement?.querySelector<HTMLElement>(':scope > .actionDock')
+ if(!panel){
+  if(shift)scroller.scrollBy({top:shift,behavior:'instant'})
+  return
+ }
  const viewport=window.visualViewport
  const edge=viewport?.offsetTop??0
  const hud=main.querySelector('.nav')?.getBoundingClientRect().bottom??0
@@ -234,10 +240,54 @@ export function revealHandPrompt(panel:HTMLElement|null){
  const start=Math.max(edge,hud)+8
  const limit=Math.min(end,tray,edge+(viewport?.height??window.innerHeight))-12
  const {top,bottom}=panel.getBoundingClientRect()
- const delta=top<start?top-start:Math.min(top-start,Math.max(0,bottom-limit))
- if(Math.abs(delta)<1)return
- const instant=main.classList.contains('calm')||window.matchMedia('(prefers-reduced-motion: reduce)').matches
- scroller.scrollBy({top:delta,behavior:instant?'instant':'smooth'})
+ // When the hand and prompt cannot both fit, keep the controls reachable.
+ const delta=Math.min(top-start,Math.max(shift,bottom-limit))
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+ const calm=main.classList.contains('calm')||reduced.matches
+ // Use the row's layout box, independent of the selected card's lift and zoom.
+ const rowBottom=card?rack.getBoundingClientRect().top+card.offsetTop+card.offsetHeight:0
+ const clipped=rowBottom-shift>limit
+ if(Math.abs(delta)>=1)scroller.scrollBy({top:delta,behavior:shift||calm||clipped?'instant':'smooth'})
+ if(!card||!clipped)return
+ // If a long description cannot fit as well, preserve the action buttons.
+ const controls=panel.querySelector('.actrow')??panel
+ const room=scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop
+ const distance=Math.min(room,rowBottom-delta-limit,controls.getBoundingClientRect().top-start)
+ if(distance<1)return
+ if(calm||distance<8){
+  scroller.scrollBy({top:distance,behavior:'instant'})
+  return
+ }
+ return settleHandRow(scroller,card,distance,room,reduced)
+}
+
+// Move only the clipped part into view, then settle once. A new gesture
+// takes over immediately, including when the player starts a card drag.
+function settleHandRow(scroller:Element,card:HTMLElement,distance:number,room:number,reduced:MediaQueryList){
+ const from=scroller.scrollTop
+ const bounce=Math.min(6,distance*.08,room-distance)
+ const duration=Math.min(280,160+distance)
+ const input=watchExtraInput()
+ const stop=()=>input.abort()
+ let frame:number
+ input.signal.addEventListener('abort',()=>window.cancelAnimationFrame(frame),{once:true})
+ reduced.addEventListener('change',()=>{
+  stop()
+  scroller.scrollTop=from+distance
+ },{signal:input.signal})
+ const start=performance.now()
+ function move(now:number){
+  if(!card.isConnected||!card.classList.contains('chosen'))return stop()
+  const t=Math.max(0,now-start)
+  const progress=Math.min(1,t/duration)
+  const settle=Math.min(1,Math.max(0,(t-duration)/110))
+  const lift=(distance+bounce)*(1-(1-progress)**3)
+  scroller.scrollTop=from+lift-bounce*settle*settle*(3-2*settle)
+  if(progress<1||bounce>0&&settle<1)frame=window.requestAnimationFrame(move)
+  else stop()
+ }
+ frame=window.requestAnimationFrame(move)
+ return stop
 }
 
 // A docked Nope choice leaves the board usable. Other decisions can have

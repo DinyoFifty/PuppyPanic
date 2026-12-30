@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {twinsEnabled} from '../game/model.ts'
+import {tableCounts,twinsEnabled} from '../game/model.ts'
 import {apply,createRoom,view,Invalid} from '../game/engine.ts'
 import {entities,entityFor} from '../game/entities.ts'
 import {inventory,checkHandIds} from '../game/integrity.ts'
@@ -58,13 +58,22 @@ function lobby(n,bots=false){
 
 // Deal a real round, then redistribute the same physical copies for a
 // deterministic scenario. Leave the hazard count and deck version intact.
-function game(n,revive=true,bark=false,curse=false,rage=false){
+function game(n,revive=true,bark=false,curse=false,rageVersion,magic=false){
  const {r,act,show}=lobby(n)
- if(rage)act(0,'pack',{pack:'rage'})
+ if(magic)act(0,'pack',{pack:'magic'})
+ if(rageVersion)act(0,'pack',{pack:'rage'})
  if(!bark)act(0,'pack',{pack:'bark'}) // No hidden Tower stash in the default fixtures.
  if(!revive)act(0,'revive')
  if(curse)act(0,'curse')
  act(0,'start')
+ if(rageVersion===16){
+  // Restore the mixed reserves and matching card requests of a saved Zombie deal.
+  r.deckVersion=16
+  r.supply=tableCounts(r,n)
+  r.choices=[...Object.keys(r.supply),'god']
+  r.deck=r.deck.map(k=>k==='zombie'?'defuse':k)
+  assert.deepEqual(inventory(r),r.supply)
+ }
  const before=inventory(r)
  for(const p of r.players)r.deck.push(...p.hand.splice(0).map(c=>c.k))
  const id=i=>r.players[i].id

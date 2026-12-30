@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {Accessibility,ChevronLeft,ChevronRight,Copyright,FileText,ShieldCheck,Trash2} from 'lucide-react'
 import {basePath} from '../game/build'
+import {reconnectGraceMs} from '../game/model'
 import {Modal} from './modal'
 import {bindDeleteKeyboard} from './home-keyboard'
 
@@ -27,7 +28,7 @@ function Details({topic}:{topic:Topic}){
    <h3>Why we use data</h3>
    <p>Where the GDPR applies, we use the data needed to provide the game and seat recovery you request under the Terms of Use. We rely on our legitimate interests in preventing abuse and keeping the game reliable for rate limits and error checks.</p>
    <h3>How long data stays</h3>
-   <p>After everyone disconnects, a running game closes in 2 minutes for a solo host or 30 seconds for multiple human seats. An idle lobby lasts 2 hours, a saved pause 24 hours and a finished round 48 hours.</p>
+   <p>A running game closes {reconnectGraceMs/60000} minutes after the last human player disconnects. An idle lobby lasts 2 hours, a saved pause 24 hours and a finished round 48 hours.</p>
    <p>Guest profiles, preferences, results, stats and feedback have no automatic expiry. Your browser keeps keys, settings, setups and cached game data in local or tab storage until removed. Older profiles may use a recovery cookie until migration succeeds.</p>
    <h3>Your choices</h3>
    <p>Use My stats to review results. To erase your guest records and saved seats, choose Delete My Data in About &amp; Legal on the original browser before clearing site data. Clearing your browser alone can leave server records behind.</p>

@@ -792,7 +792,7 @@ test('Ending my turn honors the remaining time since the last release on the pla
  assert.deepEqual(seen,['me','latest','me','next'])
  dispose()
 })
-test('Card prompts reveal only the clipped portion and never reserve space on close',t=>{
+test('Card prompts anchor the hand while respecting the HUD, tray and scroll limits',t=>{
  env()
  t.after(()=>{delete globalThis.getComputedStyle})
  for(const inner of [true,false]){
@@ -809,7 +809,19 @@ test('Card prompts reveal only the clipped portion and never reserve space on cl
     selector==='dialog[open]'?dialog:tray
   }
   globalThis.getComputedStyle=()=>({overflowY:inner?'auto':'visible',paddingBottom:'180px'})
-  const show=(top,bottom)=>revealHandPrompt({closest:()=>main,getBoundingClientRect:()=>({top,bottom})})
+  const show=(top,bottom,shift=0)=>revealHandPrompt({
+   closest:()=>main,getBoundingClientRect:()=>({bottom:610+shift}),
+   parentElement:{querySelector:()=>top===null?null:{getBoundingClientRect:()=>({top,bottom})}}
+  },610)
+  show(330,460,145.9)
+  assert.deepEqual(moves.pop(),{top:146,behavior:'instant'})
+  show(220,330,-18)
+  assert.deepEqual(moves.pop(),{top:-18,behavior:'instant'})
+  show(140,315,190)
+  assert.deepEqual(moves.pop(),{top:62,behavior:'instant'})
+  show(null,null,-35)
+  assert.deepEqual(moves.pop(),{top:-35,behavior:'instant'})
+  show(null,null,0)
   show(400,600)
   assert.deepEqual(moves,[])
   show(520,720)
@@ -828,9 +840,53 @@ test('Card prompts reveal only the clipped portion and never reserve space on cl
   assert.deepEqual(moves.pop(),{top:32,behavior:'instant'})
   dialog=true
   show(360,550)
-  revealHandPrompt(null)
+  show(null,null,-100)
   assert.deepEqual(moves,[])
  }
+})
+test('A clipped card glides to its own row, settles once and yields to touch',async t=>{
+ const fire=env()
+ t.after(()=>{delete globalThis.getComputedStyle})
+ let frame
+ window.requestAnimationFrame=fn=>{frame=fn;return 1}
+ window.cancelAnimationFrame=()=>{frame=undefined}
+ window.visualViewport={height:635,offsetTop:0}
+ const reduced=Object.assign(new EventTarget(),{matches:false})
+ window.matchMedia=()=>reduced
+ globalThis.getComputedStyle=()=>({overflowY:'visible'})
+ const main={querySelector:()=>null,classList:{contains:()=>false}}
+ const root=document.scrollingElement={scrollTop:300,scrollHeight:1300,clientHeight:635,
+  scrollBy:({top})=>{root.scrollTop+=top}}
+ const panel={querySelector:()=>null,getBoundingClientRect:()=>({top:605-root.scrollTop,bottom:740-root.scrollTop})}
+ const rack={closest:()=>main,parentElement:{querySelector:()=>panel},
+  getBoundingClientRect:()=>({top:753-root.scrollTop,bottom:1160-root.scrollTop})}
+ const card={offsetTop:280,offsetHeight:120,isConnected:true,classList:{contains:()=>true}}
+ const show=()=>revealHandPrompt(rack,710,card)
+ show()
+ const start=performance.now()
+ assert.equal(root.scrollTop,450)
+ frame(start+90)
+ assert.ok(root.scrollTop>450&&root.scrollTop<530)
+ frame(start+240)
+ assert.ok(root.scrollTop>535&&root.scrollTop<=536)
+ frame(start+400)
+ assert.equal(root.scrollTop,530)
+ assert.equal(frame,undefined)
+ root.scrollTop=300
+ show()
+ await fire('touchstart')
+ assert.equal(frame,undefined)
+ assert.equal(root.scrollTop,450)
+ root.scrollTop=300
+ show()
+ reduced.matches=true
+ reduced.dispatchEvent(new Event('change'))
+ assert.equal(root.scrollTop,530)
+ assert.equal(frame,undefined)
+ root.scrollTop=300
+ show()
+ assert.equal(root.scrollTop,530)
+ assert.equal(frame,undefined)
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()
@@ -875,7 +931,7 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
  const bytes=readFileSync(new URL(menuFile))
  assert(bytes.length>0&&bytes.length<300000)
  let requests=0,tones=0,finish
- const active=new Set(),starts=[]
+ const active=new Set(),starts=[],levels=[]
  const fetchFile=globalThis.fetch
  t.after(()=>{globalThis.fetch=fetchFile})
  globalThis.fetch=async url=>{
@@ -891,11 +947,11 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
   currentTime=1
   async resume(){this.state='running'}
   async close(){this.state='closed'}
-  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},cancelScheduledValues(){},exponentialRampToValueAtTime(){}}}}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(value){this.value=value},cancelScheduledValues(){},exponentialRampToValueAtTime(){}}}}
   createOscillator(){return {connect(){},disconnect(){},frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},start(){tones++},stop(){}}}
   createBufferSource(){
-   return {playbackRate:{value:1},connect(){},disconnect(){active.delete(this)},stop(){active.delete(this)},
-    start(_,time,duration){active.add(this);starts.push([Math.round(time*1000),Math.round(duration*1000),this.playbackRate.value])}}
+   return {playbackRate:{value:1},connect(node){this.output=node},disconnect(){active.delete(this)},stop(){active.delete(this)},
+    start(_,time,duration){active.add(this);levels.push(this.output.gain.value);starts.push([Math.round(time*1000),Math.round(duration*1000),this.playbackRate.value])}}
   }
  }
  const audio=new GameAudio()
@@ -909,7 +965,7 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
  await gesture('pointerdown')
  audio.menuEffect('Corgi','tap',false)
  assert.equal(tones,1)
- finish({duration:22.14})
+ finish({duration:26.072})
  await loading
  assert.equal(starts.length,0)
  audio.menuEffect('Husky','tap',false)
@@ -917,20 +973,29 @@ test('Menu sounds decode once without autoplay, replace each other and honor cla
  audio.menuEffect('revive','toggle',true)
  audio.menuEffect('rage','toggle',false)
  audio.menuEffect('rage','toggle',true)
+ audio.menuEffect('puptomic','toggle',false)
+ audio.menuEffect('puptomic','toggle',true)
+ audio.menuEffect('implode','toggle',false)
+ audio.menuEffect('implode','toggle',true)
+ audio.menuEffect('magic','toggle',false)
+ audio.menuEffect('magic','toggle',true)
  assert.deepEqual(starts,[[...menuClips.Husky,1],[...menuClips.Beagle,1],[...menuClips.revive,1.22],
-  [...menuClips.rage,1],[...menuClips.rage,1.22]])
+  [...menuClips.rage,1],[...menuClips.rage,1.22],[...menuClips.puptomic,1],[...menuClips.puptomic,1],
+  [...menuClips.implode,1],[...menuClips.implode,1],[...menuClips.magic,1],[...menuClips.magic,1]])
+ assert.deepEqual(levels.slice(-6),[.14,.056,.14,.056,.14,.056])
  assert.equal(active.size,1)
+ const beforeMute=starts.length
  audio.setCustomSounds(false)
  assert.equal(active.size,0)
  audio.menuEffect('revive','toggle',false)
  assert.equal(tones,3)
  audio.setCustomSounds(true)
  audio.setVolume(0)
- audio.menuEffect('twins','toggle',false)
+ audio.menuEffect('puptomic','toggle',false)
  audio.setVolume(.5)
  audio.toggle(false)
  audio.menuEffect('twins','toggle',false)
- assert.equal(starts.length,5)
+ assert.equal(starts.length,beforeMute)
  assert.equal(requests,1)
 })
 test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, and never replay a late load',async t=>{
@@ -974,7 +1039,7 @@ test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, 
  await new Promise(resolve=>setImmediate(resolve))
  cue(['play'])
  assert.equal(tones,1)
- finish({duration:26})
+ finish({duration:29.599})
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(starts.length,0)
  cue(['draw'],true)

@@ -6,12 +6,13 @@ import {register,tsImport} from 'tsx/esm/api'
 import {apply,createRoom,view} from '../game/engine.ts'
 import {botQueue,previewBots} from '../app/lobby-bots.ts'
 import {deckPreview,previewSetup,switchQueue} from '../app/setup.ts'
-import {cards,label,packList,defaultPacks,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
+import {quickCutSize,protectedCards,cards,label,packList,defaultPacks,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
 
 // The board and test provider must share the same React context.
 const modules=register({namespace:'board-ui'})
-const {Board,Reveals,pileRow,HistoryPanel,ReactionTray,Spectator,Winner,discardContent,nopeStroke}=await modules.import('../app/play.tsx',import.meta.url)
+const {Board,TeamRoster,Reveals,pileRow,HistoryPanel,ReactionTray,Spectator,Winner,discardContent,nopeStroke}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
+const {animateDeck,deckAction}=await modules.import('../app/deck-motion.tsx',import.meta.url)
 const {landCard}=await modules.import('../app/effects.tsx',import.meta.url)
 await modules.unregister()
 const {Header,Avatar,DeckList,Help,Modal,Lobby,Switch,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
@@ -23,6 +24,41 @@ const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me
  packs:defaultPacks,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
+test('Pile movement uses only new resolved cues, with distinct paths and shorter Ultra timing',()=>{
+ const play={kind:'play',k:'now',to:'discard'}
+ const shuffle={kind:'shuffle',from:'discard',to:'pile'}
+ const move={kind:'move',from:'a',to:'pile'}
+ assert.equal(deckAction([play]),undefined)
+ assert.equal(deckAction([move,shuffle]),'shuffle')
+ assert.equal(deckAction([{...shuffle,k:'puptomic'}]),'blast')
+ assert.equal(deckAction([move]),'return')
+ assert.equal(deckAction([{...move,from:'discard',k:'skip'}]),'recover')
+ const draw={kind:'move',from:'pile',to:'a'}
+ assert.equal(deckAction([draw]),undefined)
+ assert.equal(deckAction([{kind:'deck',k:'dig'},draw]),'dig')
+ const run=(action,count=20,tier=0,movement=true,ui=true)=>{
+  const calls=[]
+  const children=Array.from({length:6},(_,i)=>({animate:(frames,timing)=>calls.push({i,frames,...timing})}))
+  animateDeck({children,lastElementChild:children[5],clientWidth:120,animate:children[0].animate},action,count,tier,movement,ui)
+  return calls
+ }
+ assert.deepEqual(run('blast',20,0,false,true).map(c=>[c.i,c.delay]),[[5,0]])
+ assert.deepEqual(run('blast',20,0,true,false).map(c=>c.i),[0,1,2,3,0])
+ assert.equal(run('shuffle',20,0,false,true).length,0)
+ assert.equal(run('shuffle',0).length,0)
+ assert.equal(run('shuffle',2).length,2)
+ assert.equal(run('see5').length,5)
+ const paths=new Set()
+ for(const k of ['shuffle','blast','flip4','swap','bottom','see','alter','return']){
+  const calls=run(k)
+  assert(calls.length&&calls.filter(c=>c.frames[0].transform).every(c=>c.frames.at(-1).opacity===0))
+  assert(run(k,20,3)[0].duration<calls[0].duration)
+  paths.add(JSON.stringify(calls.map(c=>c.frames)))
+ }
+ assert.equal(paths.size,8)
+ const html=board({cues:[{seq:1,...shuffle},{seq:2,kind:'deck',k:'swap'}]})
+ assert.doesNotMatch(html,/class="flyingCard"/)
+})
 test('The pile edges track public counts even as a card returns to the deck',()=>{
  for(const [pile,discard,drawDepth,discardDepth] of [[21,0,3,0],[6,5,2,1],[1,21,0,3],[2,20,1,2],[0,22,0,3]]){
   const html=board({pile,discard,top:discard?'skip':undefined})
@@ -117,10 +153,15 @@ test('A public card flies on its own painted layer once, with bounded fallback a
  document.dispatchEvent(new Event('visibilitychange'))
  assert.equal(finished,2)
  slow()
+ node.closest=s=>s==='.stillArt'?{}:null
+ const staticArt=landCard(node,'hand',false,done)
+ assert.equal(timer,undefined)
+ assert.equal(flights.length,3,'static prints land without waiting for video playback')
+ staticArt()
  reduced.matches=true
  landCard(node,'a',false,done)
  assert.equal(finished,3)
- assert.equal(flights.length,2)
+ assert.equal(flights.length,3)
 })
 
 test('Only a newly completed win gets one decorative burst, including a shared win',()=>{
@@ -237,6 +278,19 @@ test('Future views show one full front per slot for both preview and reorder',()
  }
 })
 
+test('Spectators see the turn order once and keep special status headings',()=>{
+ const watch=props=>render(Spectator,{r:{...table,spectator:true,me:'',...props}})
+ const normal=watch({})
+ assert.match(normal,/Now <strong>Scout<\/strong>.*Next <strong>Bean<\/strong>/)
+ assert.doesNotMatch(normal,/Scout’s turn/)
+ const ending=watch({turnEnding:true})
+ assert.doesNotMatch(ending,/Now <strong>|Scout’s turn/)
+ assert.match(ending,/Next <strong>Bean<\/strong>/)
+ assert.match(watch({waiting:'Waiting for Nopes…'}),/<h2>Waiting for Nopes…<\/h2>/)
+ assert.match(watch({pausedAt:10}),/<h2>Paused by host<\/h2>/)
+ assert.match(watch({phase:'end',winner:'a'}),/<h2>Scout won<\/h2>/)
+})
+
 test('Spectators see public piles and holder badges without a hand',()=>{
  const r={...table,players:[human,{...bots[0],god:true},bots[1]],hand:[],spectator:true,me:''}
  const html=render(Spectator,{r})
@@ -273,12 +327,15 @@ test('Podium follows placements, and achievements only count crossed tiers',asyn
  assert.match(html,/class="podium".*Bean.*#1.*Scout.*#2.*Luna.*#3/)
  assert.match(html,/Rematch setup.*Achievements unlocked.*Part of the pack.*Trick master/)
 })
-test('Rage prints share the condensed title in motion and still views, including both Suffering editions',()=>{
+test('Renamed spells and Rage prints use the condensed title in motion and still views',()=>{
+ const spells={disguiseCharm:'Steal Charm',sightCharm:'Bottom Peek Charm',bottomCharm:'Bottom Draw Charm',
+  transformCharm:'Defuse Charm',givingCurse:'Extra Favor Curse',excessCurse:'Play or Pay Curse'}
+ for(const [k,name] of Object.entries(spells))assert.equal(cards[k].name,name)
  const editions=new Set()
  for(const motion of [false,true])for(const match of ['a','b']){
   for(const k of Object.keys(cards)){
    const html=render(CardSet,{match,motion,children:createElement(CardArt,{k})})
-   const expected=['trap','suffer','badDecision','revealSteal','reverse2'].includes(k)
+   const expected=['trap','suffer','badDecision','revealSteal','reverse2'].includes(k)||Object.hasOwn(spells,k)
    assert.equal(html.match(/data-print-title="([^"]+)"/)?.[1],expected?k:undefined,k)
    if(k==='suffer')editions.add(html.match(/cards\/(suffer[^.]*)\.webp/)[1])
   }
@@ -446,6 +503,7 @@ test('All recorded sounds are reachable without using private cards or placement
  check('draw',{kind:'move',from:'pile',to:'a'})
  check('snatch',{kind:'move',to:'b'})
  check('shuffle',{kind:'shuffle'})
+ check('puptomic',{kind:'shuffle',k:'puptomic'})
  check('fuse',null,{prompt:{kind:'danger',cards:['boom']}})
  check('defuse',{kind:'save',k:'defuse'})
  check('zombie',{kind:'save',k:'clone'},{},{top:'zombie'})
@@ -517,6 +575,21 @@ test('Saving hand order keeps only otherwise available Draw and speed controls v
  assert.deepEqual(controls({active:'a'}),[true,true,false])
  assert.deepEqual(controls({waiting:true}),[true,true,false])
  assert.deepEqual(controls({},'draw'),[false,false,false])
+})
+
+test('The sealed pair is two playable cards and the Queen shows the assignment before confirming',()=>{
+ const players=[{...human,dead:false},...bots]
+ const mother=board({players,prompt:{kind:'pugMother',title:'Fairy Pug Mother',desc:'Choose a spell.',options:
+  ['sightCharm','givingCurse'].map((card,i)=>({v:String(i),label:cards[card].name,card}))}})
+ const dialog=mother.match(/<dialog [^>]*aria-label="Fairy Pug Mother".*?<\/dialog>/s)?.[0]
+ assert(dialog)
+ for(const card of ['sightCharm','givingCurse']){
+  assert(dialog.includes(card+'.webp'))
+  assert(dialog.includes(cards[card].desc))
+ }
+ const review=board({players,prompt:{kind:'pugQueen',title:'Fairy Pug Queen',desc:'Bottom Peek Charm → You',
+  options:[{v:'confirm',label:'Confirm distribution'},{v:'undo',label:'Undo last choice'}]}})
+ assert.match(review,/Bottom Peek Charm → You.*Confirm distribution.*Undo last choice/s)
 })
 
 test('Decision popups keep Close and leave saving to the room header',()=>{
@@ -660,11 +733,11 @@ test('Quick game changes the setup total and draw pile for everyone without chan
  for(const me of ['me','1']){
   const lobby={...table,me,phase:'lobby',players,curse:true,extraPuppies:{enabled:true,excluded:[]}}
   for(const quick of [false,true,false]){
-   const r={...lobby,quick},size=quick?'173–193':'211',pile=quick?'87–107':'125'
+   const r={...lobby,quick},size=quick?'142–162':'211',pile=quick?'56–76':'125'
    const html=render(Lobby,{r})
    const total=html.split('<span aria-live="polite"><span class="counter">')[1]
    assert(total.startsWith('<span><i aria-hidden="true"></i>'+size+'</span></span> cards</span>'))
-   assert(html.includes('Deck · '+size+' cards (+8'+(quick?' before cut':'')+')'))
+   assert(html.includes('Deck · '+size+' cards (+10'+(quick?' before cut':'')+')'))
    const guide=render(DeckList,{r})
    assert(guide.includes('10 players · '+size+' cards · '+pile+' in the draw pile'))
    assert(guide.includes('Twins<b>×3</b>'))
@@ -675,6 +748,48 @@ test('Quick game changes the setup total and draw pile for everyone without chan
  assert(render(DeckList,{r:base}).includes('3 players · 34 cards · 10 in the draw pile'))
  const two={...base,players:[human],extraPuppies:{enabled:true,excluded:[]}}
  assert(render(DeckList,{r:two}).includes('2 players · 27–31 cards · 11–15 in the draw pile'))
+})
+
+test('Quick game scales the safe cut at 8–10 seats and the lobby predicts the deal',()=>{
+ // The base Zombie deck has no protected cards to return from the cut.
+ const largeCuts={8:12,9:16,10:20}
+ for(let n=2;n<=10;n++){
+  const game=createRoom('ABCDEFG','host',{name:'Host'},0)
+  for(let i=1;i<n;i++)apply(game,'host',{action:'bot'},i)
+  game.packs=['zombie']
+  const before=deckPreview(view(game,'host',10))
+  apply(game,'host',{action:'quick'},11)
+  const preview=deckPreview(view(game,'host',11))
+  const cut=largeCuts[n]??Math.floor((Number(before.draw)-(n-1))/3)
+  assert.equal(preview.size,String(before.total-cut))
+  apply(game,'host',{action:'start'},12)
+  assert.equal(preview.draw,String(game.deck.length))
+  assert.equal(game.deck.filter(k=>k==='boom').length,n-1)
+  assert(game.players.every(p=>p.hand.length===8))
+ }
+})
+
+test('Only a large fully expanded Quick game uses the deeper cut in the lobby and deal',()=>{
+ for(const n of [7,8,9,10]){
+  const r=createRoom('ABCDEFG','host',{name:'Host'},0)
+  for(let i=1;i<n;i++)apply(r,'host',{action:'bot'},i)
+  r.packs=[...packList]
+  r.extraPuppies={enabled:true,excluded:[]}
+  r.quick=true
+  const percent=[33,65,70,75][n-7],normal=[33,50,55,60][n-7]
+  assert.equal(quickCutSize(100,r),percent)
+  for(const change of [{revive:false},{extraPuppies:undefined},...packList.slice(1).map(k=>({packs:r.packs.filter(p=>k!==p)}))])
+   assert.equal(quickCutSize(100,{...r,...change}),normal)
+  const lobby=view(r,'host',11),preview=deckPreview(lobby)
+  assert(render(Lobby,{r:lobby}).includes('Cut '+(n===7?'a third':percent+'%')+' of the safe pile'))
+  const untouched=deckPreview({...lobby,quick:false})
+  assert.equal(untouched.size,String(untouched.total))
+  apply(r,'host',{action:'start'},12)
+  const [min,max]=preview.draw.split('–').map(Number)
+  assert(r.deck.length>=min&&r.deck.length<=max)
+  assert(r.players.every(p=>p.hand.length===8))
+  for(const k of [...protectedCards,'boom','implode','zombie'])assert.equal(r.supply[k],preview.pool[k])
+ }
 })
 
 test('Host setup previews match the actual deal settings and preserve excluded, ineligible Twins',()=>{
@@ -906,15 +1021,15 @@ test('Only Home offers Settings with independent sound and motion switches and t
  }
 })
 
-test('Home keeps both animation choices in order and disables only the children with the master',async()=>{
+test('Home keeps all three animation choices in order and disables only the children with the master',async()=>{
  const {SettingsPanel}=await tsImport('../app/preferences.tsx',import.meta.url)
- for(const motion of [false,true])for(const cards of [false,true])for(const ui of [false,true]){
-  const html=render(SettingsPanel,{motion,animations:{cards,ui},custom:true,volume:1})
+ for(const motion of [false,true])for(const artwork of [false,true])for(const movement of [false,true])for(const ui of [false,true]){
+  const html=render(SettingsPanel,{motion,animations:{artwork,movement,ui},custom:true,volume:1})
   const buttons=html.match(/<button[^>]+>/g)
-  for(const [index,name,checked] of [[0,'Visual Effects',motion],[1,'Card Animation',cards],[2,'UI Animation',ui],[3,'Custom sounds',true]]){
+  for(const [index,name,checked] of [[0,'Visual Effects',motion],[1,'Animated Artwork',artwork],[2,'Card Movement',movement],[3,'Interface Animations',ui],[4,'Custom sounds',true]]){
    const button=buttons[index]
    assert(button.includes('role="switch"')&&button.includes('aria-label="'+name+'"'))
-   const disabled=!motion&&(index===1||index===2)
+   const disabled=!motion&&index>=1&&index<=3
    assert.equal(button.includes('disabled='),disabled)
    assert(button.includes('aria-checked="'+(checked&&!disabled)+'"'))
   }
@@ -938,8 +1053,10 @@ test('Turning off card movement omits flights but keeps the public discard and h
  const r={...table,top:'zombie',cues:[{seq:1,from:'pile',to:'me'}]}
  for(const cardMotion of [false,true])for(const uiMotion of [false,true]){
   const html=render(Board,{r,cardMotion,uiMotion})
-  assert.equal(html.includes('class="flights"'),cardMotion)
-  assert.equal(html.includes('class="saveBurst"'),cardMotion)
+  assert.equal(html.includes('class="flyingCard"'),cardMotion)
+  assert.equal(html.includes('class="deckMotion" aria-hidden="true"><span class="back"'),cardMotion)
+  assert.equal(html.includes('class="deckImpact"'),uiMotion)
+  assert.equal(html.includes('class="saveBurst"'),uiMotion)
   assert.equal(html.includes('class="arrive"'),cardMotion)
   assert(html.includes('cards/zombie.webp')&&html.includes('backs/deck.webp'))
  }
@@ -974,6 +1091,7 @@ test('Match preferences default to manual order, and disabled controls cover the
  const {Preferences}=await tsImport('../app/preferences.tsx',import.meta.url)
  const {options}=await import('../game/preferences.ts')
  const html=render(Preferences,{initial:options(),busy:false})
+ assert.match(html,/<p>Choose when to see Nope prompts\.<\/p>/)
  assert.doesNotMatch(html,/Sound volume|id="volume"/)
  assert.match(html,/type="checkbox"\/>Sort my hand automatically/)
  assert.match(html,/Auto-pass skips the prompt without playing anything/)
@@ -1169,16 +1287,16 @@ test('Start stays locked while saving setup and only keeps its ready style with 
 
 test('Expansion and More settings switches share save, offline and non-host guards',()=>{
  for(const [busy,savingSetup,me] of [[false,false,'me'],[true,true,'me'],[true,false,'me'],[false,false,'a']]){
-  const html=render(Lobby,{r:{...table,me,phase:'lobby',combos:true,quick:true,meter:true,curse:true,full:true},busy,savingSetup})
+  const html=render(Lobby,{r:{...table,me,phase:'lobby',combos:true,quick:true,meter:true,curse:false,full:true},busy,savingSetup})
   const buttons=html.match(/<button [^>]*role="switch"[^>]*>/g)
   assert.equal(buttons.length,13)
   assert.match(html,/<button class="pill" aria-label="Expansion gallery">/)
   assert.doesNotMatch(html,/class="packFan"/)
-  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt','Extra Puppies','Rage Puppies']){
+  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Extra Puppies','Rage Puppies','Curse You!']){
    assert(buttons.some(button=>button.includes('aria-label="'+name+'"')))
   }
   for(const button of buttons){
-   assert.equal(button.includes('aria-checked="true"'),!/aria-label="(Extra Puppies|Rage Puppies)"/.test(button))
+   assert.equal(button.includes('aria-checked="true"'),!/aria-label="(Extra Puppies|Rage Puppies|Curse You!)"/.test(button))
    assert.equal(button.includes('aria-disabled="true"'),busy||me!=='me')
    assert.equal(button.includes(' disabled'),!savingSetup&&(busy||me!=='me'))
   }
@@ -1203,8 +1321,10 @@ test('Pup arrows and lobby card switches each select their own menu recording',a
  }
  const r={...table,phase:'lobby',extraPuppies:{enabled:true,excluded:[]}}
  const keys=menu(render(Lobby,{r}))
- assert.deepEqual(keys,['revive','implode','streak','good','bark','rage','curse','extraPuppies','all',
-  ...Object.keys(extraCards),'meter','combos','quick','untimed','full'])
+ assert.deepEqual(keys,['revive','implode','streak','good','bark','rage','magic','extraPuppies','all',
+  ...Object.keys(extraCards),'puptomic','curse','meter','combos','quick','untimed','full'])
+ const enabled=render(Lobby,{r:{...r,extraPuppies:{...r.extraPuppies,puptomic:true}}})
+ assert.match(enabled,/aria-label="Puptomic Bomb" aria-checked="true"[^>]*data-menu-sound="puptomic"/)
  assert.deepEqual([...new Set(keys),...pups,'dice'].sort(),Object.keys(menuClips).sort())
  let end=0
  for(const [start,length] of Object.values(menuClips)){
@@ -1242,28 +1362,40 @@ test('Extra Puppies blocks conflicting switches without lighting them up',()=>{
 test('Rage deck guide counts every selected face once and compares with the same setup without Rage',()=>{
  for(let n=2;n<=10;n++)for(const revive of [true,false]){
   const r={...table,phase:'lobby',players:Array(n),packs:packList,revive,curse:true,extraPuppies:{enabled:true,excluded:[]}}
-  const pool=tableCounts(r,n),base=tableCounts({...r,packs:defaultPacks},n)
+  const pool=tableCounts(r,n),base=tableCounts({...r,packs:packList.filter(k=>k!=='rage')},n)
   const html=render(DeckList,{r})
-  const rows=[...html.matchAll(/<details><summary>.*?<b>×(\d+)<\/b><\/summary><p class="fine">Without Rage · (\d+) cop(?:y|ies) · With Rage · (\d+)<\/p>/g)]
+  const rows=[...html.matchAll(/<details><summary>.*?<b>×(\d+)<\/b><\/summary>(?:<p class="fine">Without Rage · (\d+) cop(?:y|ies) · With Rage · (\d+)<\/p>)?/g)]
   const keys=Object.keys(pool).filter(k=>pool[k]>0)
-  assert.deepEqual(rows.map(m=>m.slice(1).map(Number)),keys.map(k=>[pool[k],base[k]??0,pool[k]]))
+  assert.deepEqual(rows.map(m=>Number(m[1])),keys.map(k=>pool[k]))
+  const changed=keys.filter(k=>pool[k]!==base[k])
+  assert.equal(html.split('Without Rage').length-1,changed.length)
+  assert.deepEqual(rows.filter(m=>m[2]).map(m=>m.slice(1).map(Number)),changed.map(k=>[pool[k],base[k]??0,pool[k]]))
   assert.match(html,/sets of five/)
-  assert(html.includes(n>5?'Two regular Defuses':'One regular Defuse'))
+  const name=revive?'Zombie Defuse':'regular Defuse'
+  assert(html.includes(n>5?`Two ${name}s start`:`One ${name} starts`))
+  assert.equal(html.includes('without reviving anyone'),!revive)
+  if(revive){
+   const old=render(DeckList,{r:{...r,phase:'play',deckVersion:16}})
+   assert(old.includes(n>5?'Two regular Defuses':'One regular Defuse'))
+   assert(old.includes('without reviving anyone'))
+  }
  }
 })
 
-test('Extra Puppies includes all seven cards in the guide and enables Twins at three seats including bots',()=>{
+test('Extra Puppies defaults to seven cards with Bomb and Curse opt-in and Twins available at three seats',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}
  const off=lobby(r)
- assert(off.indexOf('Curse of the Dog Butt')<off.indexOf('Extra Puppies'))
+ assert.doesNotMatch(off,/aria-label="(Puptomic Bomb|Curse of the Dog Butt)"/)
  assert(off.indexOf('Extra Puppies')<off.indexOf('More settings'))
  assert.doesNotMatch(off,/extraList|Include All|Exclude All/)
  r.extraPuppies={enabled:true,excluded:[]}
  const on=lobby(r)
- assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
- assert.deepEqual([...on.matchAll(/--row:(\d+)/g)].map(m=>Number(m[1])),Object.keys(extraCards).map((_,i)=>i))
- assert.match(on,/7 of 7 selected/)
+ assert.match(on,/<summary>Choose cards<\/summary>/)
+ assert(on.indexOf('Extra Puppies')<on.indexOf('Include All')&&on.indexOf('Include All')<on.indexOf('Reverse 2x'))
+ assert.deepEqual([...on.matchAll(/--row:(\d+)/g)].map(m=>Number(m[1])),[...Object.keys(extraCards),'puptomic','curse'].map((_,i)=>i))
+ assert.match(on,/7 of 9 selected/)
+ for(const name of ['Puptomic Bomb','Curse of the Dog Butt'])assert(on.includes('aria-label="'+name+'" aria-checked="false"'))
  assert.match(on,/aria-label="Twins" aria-checked="true" aria-disabled="false"[^>]*>.*?cards\/twins\.webp.*?<b>1 copy<\/b>/s)
  assert.doesNotMatch(on,/Preview only|Twins is a preview/)
  const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
@@ -1286,17 +1418,62 @@ test('Extra Puppies includes all seven cards in the guide and enables Twins at t
  for(const [me,busy] of [['a',false],['me',true]]){
   const preview=lobby({...r,me},busy).split('extraSetup')[1].split('</details>')[0]
   const buttons=preview.match(/<button [^>]*>/g)
-  assert.equal(buttons.length,8)
+  assert.equal(buttons.length,10)
   for(const button of buttons)assert.match(button,/aria-disabled="true"/)
  }
  const two=lobby({...r,players:r.players.slice(0,2),full:true})
- assert.match(two,/6 of 6 selected/)
+ assert.match(two,/6 of 8 selected/)
  assert.match(two,/aria-label="Twins" aria-checked="false" aria-disabled="true"/)
  assert.match(two,/Needs 3\+ players/)
  r.extraPuppies.excluded=['twins']
  assert.match(lobby(r),/Include All/)
  assert(lobby(r).includes('Deck · '+(live-1)+' cards (+6)'))
  assert.doesNotMatch(render(DeckList,{r}),/cards\/twins\.webp/)
+})
+
+test('Bomb and Curse match the lobby preview, saved preset and protected deal without enabling each other',()=>{
+ for(const n of [2,5,6,10]){
+  const game=createRoom('ABCDEFG','host',{name:'Host'},0)
+  for(let i=1;i<n;i++)apply(game,'host',{action:'bot'},i)
+  const edit=(target,v='on')=>{
+   const cmd={action:'extraPuppies',target,v,step:game.step}
+   const predicted=previewSetup(view(game,'host',15),[cmd])
+   apply(game,'host',cmd,15)
+   const confirmed=view(game,'host',15)
+   assert.deepEqual(presetFor(predicted),presetFor(confirmed))
+   assert.deepEqual(deckPreview(predicted),deckPreview(confirmed))
+   return deckPreview(confirmed).pool
+  }
+  const initial=edit()
+  assert(!initial.curse&&!initial.puptomic)
+  assert.deepEqual(edit('puptomic'),{...initial,puptomic:1})
+  assert.deepEqual(edit('puptomic','off'),initial)
+  const cursed={...initial,curse:n>5?2:1}
+  assert.deepEqual(edit('curse'),cursed)
+  assert.deepEqual(edit('all'),{...cursed,puptomic:1})
+  const preset=presetFor(game)
+  const off=edit(undefined,'off')
+  assert(!off.curse&&!off.puptomic)
+  assert.deepEqual(edit(),{...cursed,puptomic:1})
+  const cleared=edit('all','off')
+  assert(!cleared.curse&&!cleared.puptomic)
+  apply(game,'host',{action:'preset',preset,step:game.step},16)
+  apply(game,'host',{action:'quick'},17)
+  apply(game,'host',{action:'start'},18)
+  assert.equal(game.supply.puptomic,1)
+  assert.equal(game.supply.curse,cursed.curse)
+  assert(!game.stash?.some(k=>k==='puptomic'||k==='curse'))
+ }
+})
+
+test('Reverse 2x shows only the combined copy count with Rage and Extras',()=>{
+ for(const [players,count] of [[[human,bots[0]],'1 copy'],[[human,bots[0],bots[1]],'2 copies']]){
+  const r={...table,phase:'lobby',players,packs:['rage'],extraPuppies:{enabled:true,excluded:[]}}
+  const html=render(Lobby,{r})
+  const row=html.split('aria-label="Reverse 2x"')[1].split('</button>')[0]
+  assert(row.includes('<b>'+count+'</b>'))
+  assert.doesNotMatch(row,/from Extras|Rage supplies the rest/)
+ }
 })
 
 test('The lobby shows the net deck change while the guide keeps saved counts until the next deal',()=>{
@@ -1309,7 +1486,7 @@ test('The lobby shows the net deck change while the guide keeps saved counts unt
  }
  const lobby={...r,phase:'lobby'}
  const html=render(Lobby,{r:lobby})
- assert(html.includes('Deck · 211 cards (+8)'))
+ assert(html.includes('Deck · 211 cards (+10)'))
  assert.match(html,/aria-label="Reverse 2x"[^>]*>.*?<b>2 copies<\/b>/s)
  const guide=render(DeckList,{r:lobby})
  assert.match(guide,/10 players · 211 cards · 125 in the draw pile/)
@@ -1319,8 +1496,8 @@ test('The lobby shows the net deck change while the guide keeps saved counts unt
  for(const id of ['reverse2','flip4']){
   const extraPuppies={enabled:true,excluded:Object.keys(extraCards).filter(k=>k!==id)}
   const single=n=>render(Lobby,{r:{...lobby,players:players.slice(0,n),extraPuppies}})
-  assert(single(10).includes('Deck · 202 cards (-1)'))
-  assert(single(6).includes('Deck · 123 cards (0)'))
+  assert(single(10).includes('Deck · 202 cards (+1)'))
+  assert(single(6).includes('Deck · 123 cards (+2)'))
  }
 })
 
@@ -1354,6 +1531,14 @@ test('Help shows the room guide summary without rendering cards before expansion
   assert.deepEqual(art(help),art(home))
  }
 })
+test('Curse help keeps the card counts and only suggests enabling it when off',()=>{
+ for(const curse of [true,false]){
+  const html=render(Help,{r:{...table,curse}})
+  assert.equal(html.includes('Turn this on in Extra Puppies'),!curse)
+  assert.match(html,/one copy for 2 to 5 players or two for 6 to 10/i)
+ }
+})
+
 test('Help explains whose hand order applies when a team is involved in a steal',()=>{
  const teams=[{id:'pair',members:['me','a'],activeMember:'a',rotationIndex:1}]
  const shared=render(Help,{r:{...table,teams}})
@@ -1526,4 +1711,32 @@ test('Finished history renders the opening event and offers a shortcut to it',()
  assert.match(html,/Jump to start/)
  assert.match(html,/Luna goes first/)
  assert.equal(html.match(/data-event-id=/g).length,120)
+})
+
+test('Players can expand public spell rules without revealing the bottom card',()=>{
+ const players=[{...human,dead:false,charm:'sightCharm',hex:'givingCurse'},
+  {...bots[0],charm:'bottomCharm'}, {...bots[1],dead:true,hex:'shrinkCurse'}]
+ const r={...table,players,sight:'pugMother'}
+ for(const roster of [r,{...r,teams:[{id:'team',members:['me','a'],activeMember:'me',rotationIndex:0}],turnSeats:[0,2]}]){
+  const html=render(TeamRoster,{r:roster})
+  assert.match(html,/<details class="spellDetails"><summary[^>]*>.*Bottom Peek Charm.*<\/summary>.*privately check the bottom card/s)
+  assert.match(html,/Extra Favor Curse.*one extra card/s)
+  assert.match(html,/Shrinking Curse \(inactive\).*discard down to five/s)
+  assert.doesNotMatch(html,/pugMother|Fairy Pug Mother/)
+  assert.equal(html.split('class="spellDetails"').length-1,roster.teams?3:4)
+ }
+})
+
+test('Curse You! shows active spells and keeps Sight behind a private action',()=>{
+ const active={...human,dead:false,charm:'sightCharm',hex:'givingCurse'}
+ const props={players:[active,...bots],active:'me',packs:[...defaultPacks,'magic']}
+ const sight=board({...props,sight:'pugMother'})
+ assert.match(sight,/<button class="pill plain"[^>]*>[^]*?Check bottom card<\/button>/)
+ assert.match(sight,/Bottom Peek Charm/)
+ assert.match(sight,/Extra Favor Curse/)
+ assert.doesNotMatch(sight,/pugMother.webp|Fairy Pug Mother/)
+ const bottom={...props,players:[{...active,charm:'bottomCharm'},...bots]}
+ assert.match(board(bottom),/Draw from bottom/)
+ assert.doesNotMatch(board({...bottom,active:'a'}),/Draw from bottom/)
+ assert.doesNotMatch(board(props),/Check bottom card/)
 })

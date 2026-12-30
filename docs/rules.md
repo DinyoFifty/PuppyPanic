@@ -10,7 +10,7 @@ In the lobby, tap the light yellow crown button beside another connected player 
 
 ## Save and resume
 
-The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If every human disconnects without saving, the room closes after 30 seconds in multiplayer or 2 minutes when the host is the only human. Spectators do not keep it open.
+The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. An unpaused room closes 5 minutes after the last human player disconnects, whether you play solo or with friends. Spectators do not keep it open.
 
 **Solo host recovery.** Use **Save → Copy private recovery code** and save it once in a password manager. If the browser can’t save your seat, you can also tap the key at the top right of the lobby or copy the code below the player list. In Safari, the key also appears until another tab finds your saved profile. Private tabs can lose saved data when you close them, so keep a backup before leaving. If your session disappears, use **Join room → Recover host seat** or **Recover host seat** from the spectator screen. Paste the entire private code, including the room code. It works while you are disconnected and are the only human in the room. You can reuse it across rounds until the room closes or the host changes. Keep it private. If someone else gets a copy, choose **Generate new code → Replace code** and save the replacement. The old code stops working immediately. In multiplayer matches, use the approval process below.
 
@@ -32,7 +32,9 @@ When you return to a game, **While you were away** briefly summarizes changes in
 
 In **Saved setups**, the host can name and save up to ten configurations on this browser. Apply a setup to change deck options, rules and the Nope timer together. Player seats and the first player stay with the room. The game recalculates card counts for the current group.
 
-The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
+The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play.
+
+Quick game cuts the remaining safe pile before hazards go in. It cuts one third for 2–7 players, 50% for 8, 55% for 9 and 60% for 10, rounding down. With Zombie revivals, every expansion and at least one Extra Puppies card enabled, the cuts for 8, 9 and 10 players rise to 65%, 70% and 75%. Bots count as players. Protected cards in the cut go back into the pile. Existing deals keep their original counts.
 
 The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). The speed stays set after a revival. Faster bots never shorten human decision timers. You can queue a NOW card at any speed.
 
@@ -44,11 +46,11 @@ Each player gets a distinct breed. Drag on desktop or hold and drag on touch to 
 
 Turn on **Rage Puppies** in Game setup. It starts off. The player who would go last gets the Rage Puppy badge. On your turn, **Use Rage Puppy** lets you pass the badge to a living rival with cards and steal one. Pick a numbered back from a fresh shuffle. The shuffle hides marks and God Dog, leaves the rival’s hand order alone and stays fixed through a reconnect. This action cannot be Noped and costs no draw or turn. If the holder dies, the badge passes in play order. Twins share it.
 
-Rage adds one Nope for 2–6 players or two for 7–10. Each set of four matching dogs gets a fifth copy. Small decks keep their existing families. Shuffle NOW keeps its base count. Each player still gets a starting save. The extra regular Defuses go into the draw pile after the opening deal, Tower stash and Quick cut. They never revive anyone.
+Rage adds one Nope for 2–6 players or two for 7–10. Each set of four matching dogs gets a fifth copy. Small decks keep their existing families. Shuffle NOW keeps its base count. Each player still gets a starting save. After the opening deal, Tower stash and Quick cut, Rage adds one extra Defuse for 2–5 players or two for 6–10. All Defuses match the base deck. Zombie Puppies uses Zombie Defuses and Regular Puppies uses regular Defuses. Saved version 16 Zombie matches keep their mixed Defuses until the next deal.
 
-These are the combined counts for Zombie Puppies with Rage, Zombie rules on, normal deck size and no other packs. The first quantity applies separately to Booby Trap Puppy, Reveal & Steal and Bad Decision. Tap the deck size in Game setup and expand any card to compare its count with Rage off.
+These are the combined counts for Zombie Puppies with Rage, Zombie rules on, normal deck size and no other packs. The first quantity applies separately to Booby Trap Puppy, Reveal & Steal and Bad Decision. Tap the deck size in Game setup and expand a card to see a comparison when Rage changes its count.
 
-| Players | Each trap or steal card | Shared Suffering | Reverse (2×) | Alter NOW | Regular Defuse | Nope | Shuffle NOW | Total |
+| Players | Each trap or steal card | Shared Suffering | Reverse (2×) | Alter NOW | Extra Zombie Defuses | Nope | Shuffle NOW | Total |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2 | 2 | 1 | 1 | 1 | 1 | 3 | 1 | 38 |
 | 3 | 3 | 1 | 2 | 2 | 1 | 4 | 1 | 55 |
@@ -69,13 +71,27 @@ Rage tops up Reverse (2×) and Alter NOW after counting selected Extras and Bark
 
 The Tower pays hand thefts from its stash before a rival offers cards or makes a decision. A cursed player offers or discards blindly. The three action cards accept Nope, Clone and God Dog under the usual rules.
 
+## Curse You!
+
+This optional pack starts off. It works with Regular or Zombie Puppies. Each living side can have one charm and one curse. Playing a charm replaces yours. Playing a curse replaces the rival’s curse. Curse of the Dog Butt remains a separate effect. Spell cards go to discard. Nope can stop a spell being played. The effect stays active until replaced or moved, pauses while dead and returns upon revival. Twins share their spells and keep the first effect of each type in merger order.
+
+- **Bottom Peek Charm** lets the holder check the bottom privately. Blindness blocks this view. **Bottom Draw Charm** adds a bottom draw on your turn. An interception still takes the chosen card. Forced draws use their usual positions.
+- **Defuse Charm** spends three cards as an ordinary Defuse. It never revives or saves a face-up Imploding Puppy. Blind players discard at random. Giving up a hidden explosion or its protection can require another save. If that explosion eliminates you, the game returns the first bomb to a random position without a takeover prompt.
+- **Steal Charm** lets you select one Dog and choose **Random card** to steal, or select two matching Dogs and choose **Ask by name**. You can still play a normal combo. Special combos also allow qualifying action cards. A single Feral Dog can stand for a dog. A lone Clone or God Dog cannot. Plus Plus and Twins keep their special pair rules.
+- **Extra Favor Curse** adds one card to a Favor, including boosted requests. The Tower pays first and an empty hand owes nothing. **Last Will** gives up to two cards to the next living side on the left before saving a drawn, unprotected Exploding Puppy. This applies to the recipient of an intercepted draw. Steals, a protected draw and other hazards do not trigger it.
+- **Play or Pay Curse** requires a play or discard on each owed turn when possible. Discarding Twins, losing a card on a failed blind play during your turn, and Hip Bat’s discard all count. If you choose a bottom draw, you still draw from the bottom after the required discard. If discarding triggers an explosion, resolve that first and draw again if the turn continues. **Shrinking** makes living sides discard down to five after pending actions settle.
+- **Peek** privately checks the top card and leaves it there or moves it to the bottom. This preserves card orientation and clears position tracking.
+- **Fairy Pug Mother** privately offers the reserved charm and curse to your side. Play the charm on yourself or pick a living rival for the curse. While blind, you see only the spell types. Both cards go to discard, with the unused spell on top. Later uses just shuffle the draw pile.
+- **Fairy Pug Queen** lets you assign every active charm and curse among living sides. Each gets at most one of each type and totals can differ by at most one. You can undo choices before you confirm. The old effects stay in place until then.
+- **Move One** moves a spell to another living side, replacing the corresponding effect. **Rotate** passes both slots one living seat to the left or right, as you choose. Reverse does not change which way is left. Neither choice changes turn order.
+
 ## Extra Puppies
 
-Extra Puppies starts off. In Game setup, the host can turn it on below Curse of the Dog Butt. The first time, every eligible card is selected. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
+Extra Puppies starts off. When the host first enables it in Game setup, Puptomic Bomb and Curse of the Dog Butt stay off until selected individually or with Include All. The other eligible cards start on. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
 
 The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. Quick game and the Tower keep selected Extra Puppies in circulation. Existing rounds keep their original deal and boost rules.
 
-New deals and rematches use deck version 14. The starting player count, including bots, sets these quantities for each selected card. Forming a team never adds copies.
+New deals and rematches use deck version 17. The starting player count, including bots, sets these quantities for each selected card. Forming a team never adds copies.
 
 | Card | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -86,6 +102,10 @@ New deals and rematches use deck version 14. The starting player count, includin
 | Hip Bat | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 |
 | Plus Plus | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
 | Twins | 0 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 |
+| Puptomic Bomb | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Curse of the Dog Butt | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
+
+**Puptomic Bomb** sets aside every Exploding Puppy in the draw pile, shuffles the other cards and puts the set-aside cards face down on top. It ends one turn without drawing, even if there are no Exploding Puppies left in the pile. Any remaining Attack turns still apply. Exploding Puppies in hands stay there. Imploding Puppies stay in the shuffle with their orientation unchanged. Nope can cancel the entire play. Clone and God Dog can copy it.
 
 Selecting Reverse 2x removes one ordinary Attack per three starting players. Selecting Flip 4 does the same for See the Future 3x. Each reduction stops at two copies and leaves smaller counts alone. Full deck uses the actual player count for these reductions. The change beside the setup total compares the deck with Extra Puppies off, before the Quick cut.
 
@@ -99,11 +119,11 @@ Alter the Future, Alter the Future NOW, Share the Future and Flip 4 clear marker
 
 Twins removes a marker only if it removes that Exploding Puppy. Surviving markers update for cards removed from or returned to the deck. New teammates share their remaining markers.
 
-A shuffle (including Garbage Collection and Grave Robber), moving a card to the top with Raising Heck or a secret placement you did not see clears all your markers. The private history keeps the original placements.
+A shuffle (including Garbage Collection and Grave Robber), moving a card to the top with Raising Heck or a secret placement you did not see clears all your markers. The private history keeps the original placements. When one save triggers another, Clairvoyance only covers the save you chose to watch and any revival it causes.
 
 I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. After a successful claim, only the interceptor and their teammates see the position. Even Clairvoyance viewers outside that team lose access. The save, revival and turn order stand.
 
-Amateur Archaeology returns one discard at random without shuffling or spending a turn. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Twins, Archaeology and Clones that copied Archaeology are excluded.
+Amateur Archaeology returns one discard at random without shuffling or spending a turn. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding, Streaking and Booby Trap Puppies, God Dog, Devil Dog, Twins and Amateur Archaeology are excluded. A Clone is eligible unless it successfully copied Amateur Archaeology. If a Nope cancels that play, the Clone can be recovered. If a counter-Nope restores the play, the Clone stays excluded. You cannot recover a Plus Plus spent on the current Archaeology play.
 
 Flip 4 turns the top four cards over as one stack. The fourth card becomes the next draw and each card switches between face up and face down. Plus Plus flips five cards instead. If fewer remain, flip the whole pile. Everyone sees the face-up cards. Their orientation travels with them through a shuffle or reorder. An Imploding Puppy is armed exactly while face up. Flipping the stack does not draw a card or spend a turn.
 
@@ -145,9 +165,9 @@ Teams cannot expand. After a team forms, it keeps any Twins it draws or receives
 
 When two living sides remain, keep Twins in the draw pile if a Zombie Defuse can bring someone back. This includes Twins returned by Grave Robber, Garbage Collection or Potluck. A revival can make a merger possible again. If revivals are off or have ended, move every Twins in the draw pile to discard, including later returns. Leave held copies in hand.
 
-In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. A triple asking for Defuse can now take either kind. Automatically discard Feed the Dead NOW, Grave Robber and Attack of the Dead from all hands, including eliminated players’ hands. If nobody is dead, also move every copy in the draw pile straight to discard. Discard later copies when drawn or received. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
+In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. A triple asking for Defuse can now take either kind. Everyone keeps any Feed the Dead NOW, Grave Robber and Attack of the Dead cards in hand. Their effects stop working, but players can still steal, give or discard them and use them in Special combos. Move every copy in the draw pile to discard, even if someone is dead. Any copy returned to the pile goes to discard instead. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
 
-If no one is dead, those three actions have no legal play and a Zombie Defuse skips the revival step. Keep the cards for later unless the two-side Twins rule applies. Without a Twins merger, two living solo players can still revive a dead player.
+If no one is dead, those three actions have no legal play and a Zombie Defuse skips the revival step. While revivals are still possible, these actions become available again when a player dies. Without a Twins merger, two living solo players can still revive a dead player.
 
 Each team shares a hand, one place in the turn order and the same fate. Teammates die, revive and win together. Everyone keeps their own name, avatar and card play history. Teams disband when the table returns to the lobby.
 
@@ -155,7 +175,7 @@ Opponents target the whole team for Favor, pairs and triples. Keep matching Bark
 
 The player who played Twins goes first. Control then follows the order in which teammates were selected. One teammate handles the whole sequence of owed turns, including stacked attacks. A successful Reverse or Reverse 2x switches control immediately. If it also ends the sequence, the team switches only once. A Noped reversal leaves control unchanged.
 
-The active teammate plays, draws, chooses targets and handles defenses unless someone else owns a pending choice. Any eligible teammate can respond with Nope or play a NOW card. The first valid response counts for the team. Whoever plays Alter the Future NOW controls that arrangement. A bot waits for a human teammate’s decision at every speed.
+The active teammate plays, draws, chooses targets and handles defenses unless someone else owns a pending choice. Any eligible teammate can respond with Nope or play a NOW card. Only the active teammate can spend a NOW card with Steal Charm. The first valid response counts for the team. Whoever plays Alter the Future NOW controls that arrangement. A bot waits for a human teammate’s decision at every speed.
 
 The team shares a turn clock. If the controller disconnects, an available teammate continues with the remaining time, turns and pending decisions. Rejoining does not take control away from the current teammate. Host privileges stay with the individual host under the usual host transfer rules.
 
@@ -167,7 +187,7 @@ Teammates see the same private card choices, Future cards and secret placement. 
 
 ## Curse of the Dog Butt
 
-The host can turn this option on before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.
+The host can turn this option on in Extra Puppies before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.
 
 While cursed, choose between drawing and playing a random card face down. The server resolves a legal play and discards a failed attempt. On another player’s turn, only a valid NOW play works. Guessing wrong during a Nope or Clairvoyance window costs a card. A blind Clone needs a legal discard. A blind God Dog gives you an action choice or automatically saves you during a search for a save.
 

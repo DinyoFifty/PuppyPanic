@@ -14,9 +14,10 @@ function deal({give,r},mods,i=0){
  return {slots:mods.map((_,j)=>j+1).reverse().concat(0),boost:mods[0]===god||undefined}
 }
 
-test('Final Twins triples name one Defuse face and can steal either physical save after reload',()=>{
- for(const save of ['defuse','zombie']){
-  const {show,give,play,choose,id,reload}=game(3,true,false,false,true)
+test('Final Twins triples request one Defuse in new and saved mixed Rage deals after reload',()=>{
+ for(const [version,save] of [[16,'defuse'],[16,'zombie'],[17,'zombie']]){
+  const {show,give,play,choose,id,reload}=game(3,true,false,false,version)
+  assert.equal(show(0).deckVersion,version)
   give(0,'twins',save,'skip')
   give(2,'dog6','dog6','dog6')
   play(0,[0],id(1))
@@ -313,7 +314,7 @@ test('Picker and server agree across starting counts, previous teams, living sol
       }
       assert.equal(r.teams.at(-1).members.length,teamSize)
       assert.equal(r.retiredBoom,(saved.retiredBoom??0)+teamSize-1)
-      const retiredKinds=solos===n-first?['twins','feed','grave','haunt']:['twins']
+      const retiredKinds=['twins','feed','grave','haunt']
       const expected=live-teamSize+1===2?saved.deck.filter(k=>!retiredKinds.includes(k)):saved.deck
       const retired=saved.deck.length-expected.length
       assert.equal(r.deck.length,expected.length-teamSize+1)
@@ -468,7 +469,7 @@ test('Only deck bombs can be retired. Pending and armed hazards still count towa
  }
 })
 
-test('The final Twins merger discards dead-player cards from both shared hands without spending a turn',()=>{
+test('The final Twins merger keeps dead-player cards in both hands and retires only pile copies',()=>{
  const {r,id,give,act,choose,reload,show}=game(6)
  for(const i of [0,1]){
   r.active=id(i)
@@ -481,10 +482,8 @@ test('The final Twins merger discards dead-player cards from both shared hands w
   if(!i)assert.deepEqual(show(0).hand.map(c=>c.k),['feed','zombie','grave','skip','haunt'])
  }
  assert.equal(r.teams.length,2)
- for(let i=0;i<6;i++)assert.deepEqual(show(i).hand.map(c=>c.k),i%2?['zombie']:['zombie','skip'])
- assert.equal(r.discard.filter(k=>k==='feed').length,2)
- assert.equal(r.discard.filter(k=>k==='grave').length,1)
- assert.equal(r.discard.filter(k=>k==='haunt').length,2)
+ for(let i=0;i<6;i++)assert.deepEqual(show(i).hand.map(c=>c.k),i%2?['feed','zombie']:['feed','zombie','grave','skip','haunt'])
+ assert.deepEqual(r.discard.filter(k=>['feed','grave','haunt'].includes(k)),['haunt'])
  assert(!r.deck.some(k=>['feed','grave','haunt'].includes(k)))
  assert.equal(r.active,r.teams[1].id)
  assert.equal(r.turn,1)
@@ -514,9 +513,13 @@ test('A death after Twins shuts down revivals, including queued Feed, draws and 
  assert.equal(show(0).revivalsOver,true)
  assert.equal(show(0).queuedShuffle,undefined)
  assert.equal(r.revive,true)
- for(const p of entities(r))assert(!p.hand.some(c=>['feed','grave','haunt'].includes(c.k)))
- assert.equal(show(0).hand[1].k,'archaeology')
- assert(!show(0).legal[1])
+ assert.equal(show(0).hand[0].id,cardId)
+ assert.deepEqual(show(0).hand.map(c=>c.k),['feed','zombie','archaeology','grave'])
+ assert.equal(show(2).hand[0].k,'haunt')
+ assert.equal(show(3).hand[0].k,'feed')
+ assert(!r.deck.some(k=>['feed','grave','haunt'].includes(k)))
+ assert.equal(r.discard.at(-1),'haunt')
+ assert(!show(0).legal[2])
  reject(()=>act(0,'feedNow',{match:r.match,cardId,target:id(2)}))
  reload()
  act(4,'draw')
@@ -525,11 +528,12 @@ test('A death after Twins shuts down revivals, including queued Feed, draws and 
  assert.equal(show(4).prompt.kind,'insert')
  choose(4,'0')
  assert(r.players[2].dead&&r.players[3].dead)
- r.deck.unshift(take('haunt'))
+ // Simulate a round saved before pile cleanup applied with dead players.
+ r.deck.unshift(...r.discard.splice(r.discard.indexOf('haunt'),1))
  const turn=r.turn
  act(0,'draw')
  assert.equal(r.turn,turn+1)
- assert.deepEqual(show(0).hand.map(c=>c.k),['zombie','archaeology'])
+ assert.deepEqual(show(0).hand.map(c=>c.k),['feed','zombie','archaeology','grave'])
  assert.equal(r.discard.at(-1),'haunt')
  reload()
 })
@@ -547,9 +551,61 @@ test('Twins counts living sides when the merger itself closes revivals. Nope lea
   assert.equal(show(0).revivalsOver,undefined)
   choose(2,nope?'nope':'pass')
   assert.equal(!!show(0).revivalsOver,!nope)
-  assert.deepEqual(show(0).hand.map(c=>c.k),nope?['haunt']:[])
-  assert.deepEqual(show(2).hand.map(c=>c.k),nope?['feed']:['nope'])
+  assert.deepEqual(show(0).hand.map(c=>c.k),nope?['haunt']:['haunt','grave'])
+  assert.deepEqual(show(2).hand.map(c=>c.k),nope?['feed']:['feed','nope'])
   reload()
+ }
+})
+
+test('After revivals end, disabled cards can pay for a pair, be stolen and change hands by Favor',()=>{
+ const {r,give,play,choose,id,show,reject,reload}=game(3)
+ r.combos=true
+ give(0,'twins','feed','favor')
+ give(1,'feed')
+ give(2,'grave','haunt')
+ play(0,[0],id(1))
+ for(const slot of [0,2])reject(()=>play(0,[slot],id(2)))
+ assert(stack.canMatch(show(0),[0,2]))
+ play(0,[0,2])
+ choose(0,id(2))
+ choose(0,show(0).prompt.options[0].v)
+ play(0,[0],id(2))
+ choose(2,'0')
+ assert.deepEqual(show(0).hand.map(c=>c.k).sort(),['grave','haunt'])
+ for(const slot of [0,1])reject(()=>play(0,[slot]))
+ reload()
+})
+
+test('A triple can request a retained zombie card by name after revivals end',()=>{
+ const {give,play,choose,id,show,reload}=game(3)
+ give(0,'twins','dog6','dog6','dog6')
+ give(2,'feed')
+ play(0,[0],id(1))
+ play(0,[0,1,2],id(2))
+ choose(0,show(0).prompt.options.find(o=>o.card==='feed').v)
+ assert.equal(show(0).hand[0].k,'feed')
+ assert.equal(show(0).legal[0],false)
+ assert.equal(show(2).hand.length,0)
+ reload()
+})
+
+test('Potluck, Garbage Collection and refills keep retired zombie cards out of the pile',()=>{
+ for(const action of ['potluck','garbage']){
+  const {r,give,play,choose,id,act,reload}=game(3,true,true)
+  give(0,'twins',action,'feed')
+  give(2,'grave')
+  play(0,[0],id(1))
+  play(0)
+  choose(0,'0')
+  choose(2,'0')
+  const retired=k=>['feed','grave','haunt'].includes(k)
+  assert(!r.deck.some(retired))
+  assert.deepEqual(r.discard.filter(retired).sort(),['feed','feed','grave','haunt'])
+  reload()
+  r.deck=[]
+  act(0,'draw')
+  assert.deepEqual(r.discard.filter(retired).sort(),['feed','feed','grave','haunt'])
+  assert(!r.deck.some(retired))
  }
 })
 
@@ -675,4 +731,24 @@ test('Grave Robber, Potluck and Garbage Collection can put Twins back before a s
   if(k==='potluck')assert.equal(r.deck[0],'twins')
   reload()
  }
+})
+
+test('Twins share one spell of each type across a save, with private Sight for both members',()=>{
+ const {r,show,play,give,id,reload}=game(4,true,false,false,undefined,true)
+ r.players[0].charm='sightCharm'
+ r.players[1].charm='bottomCharm'
+ r.players[1].hex='givingCurse'
+ give(0,'twins')
+ play(0,[0],id(1))
+ reload()
+ const side=r.teams[0]
+ assert.equal(side.charm,'sightCharm')
+ assert.equal(side.hex,'givingCurse')
+ for(const i of [0,1]){
+  assert(!r.players[i].charm&&!r.players[i].hex)
+  assert.equal(show(i).sight,r.deck.at(-1))
+ }
+ assert(!show(2).sight&&!show(3).sight)
+ side.cursed=true
+ assert(!show(0).sight&&!show(1).sight)
 })

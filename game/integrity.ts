@@ -19,7 +19,7 @@ export function inventory(r:Room){
   if(k==='up')k='implode'
   counts[k]=(counts[k]??0)+n
  }
- for(const pile of [r.deck,r.discard,r.stash??[]])for(const k of pile)add(k)
+ for(const pile of [r.deck,r.discard,r.stash??[],r.sealed??[]])for(const k of pile)add(k)
  // A merger takes bombs out of circulation permanently, including on refill.
  if(r.retiredBoom)add('boom',r.retiredBoom)
  if(r.barkSpent)add('bark',2)

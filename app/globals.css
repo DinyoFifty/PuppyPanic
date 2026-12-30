@@ -384,13 +384,20 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
    Inline the whole strip so showing a particular title never triggers a fetch. */
 .cardArt[data-print-title]::after{
  content:"";position:absolute;pointer-events:none;z-index:1;
- left:22.4%;top:6%;width:60%;height:10%;
- background:#f9f4ea url(./print-titles.svg?inline) no-repeat 0 0 / 100% 500%
+ left:22.4%;top:6%;width:66%;height:10%;
+ background:#f9f4ea url(./print-titles.svg?inline) no-repeat 0 0 / 100% 1100%
 }
-.cardArt[data-print-title=suffer]::after{background-position-y:25%}
-.cardArt[data-print-title=revealSteal]::after{background-position-y:50%}
-.cardArt[data-print-title=badDecision]::after{background-position-y:75%}
-.cardArt[data-print-title=reverse2]::after{background-position-y:100%}
+.cardArt[data-print-title=suffer]::after{background-position-y:10%}
+.cardArt[data-print-title=revealSteal]::after{background-position-y:20%}
+.cardArt[data-print-title=badDecision]::after{background-position-y:30%}
+.cardArt[data-print-title=reverse2]::after{background-position-y:40%}
+.cardArt:is([data-print-title$="Charm"],[data-print-title$="Curse"])::after{left:21.6%;background-color:#fcf6ed}
+.cardArt[data-print-title=disguiseCharm]::after{background-position-y:50%}
+.cardArt[data-print-title=sightCharm]::after{background-position-y:60%}
+.cardArt[data-print-title=bottomCharm]::after{background-position-y:70%}
+.cardArt[data-print-title=transformCharm]::after{background-position-y:80%}
+.cardArt[data-print-title=givingCurse]::after{background-position-y:90%}
+.cardArt[data-print-title=excessCurse]::after{background-position-y:100%}
 /* The Reverse Attack movie has white stock, while the still is cream. */
 .cardArt[data-print-title=reverse2]:has(>.cardMotion.playing,>.motionStart)::after{background-color:white}
 .cardMotion,.cardSurface{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none}
@@ -439,7 +446,7 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
  main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback){
   overflow:hidden;clip-path:inset(0 round 6% / 4.3%)
  }
- main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback)::after{
+ main:not(.stillCards) .back[data-back=deck]:not(.deckMotion .back) .backArt:not(.artFallback)::after{
   content:"";position:absolute;inset:-50%;pointer-events:none;
   background:linear-gradient(145deg,transparent 42%,#84cdff32 47%,#ecffffa3 50%,#87dcff40 52%,transparent 58%);
   animation:deckGlint 3s cubic-bezier(.32,.1,.68,.9) infinite
@@ -452,6 +459,12 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
 .decklist summary{gap:12px;padding:6px 0}
 .match .cardArt,.journal .cardArt,.historyRow .cardArt{width:27px}
 .historyRow{display:flex;align-items:center;gap:7px}
+.spellDetails{font-size:.9rem;overflow-wrap:anywhere}
+.spellDetails summary{min-height:44px;cursor:pointer;list-style:none;font-weight:900}
+.spellDetails summary::-webkit-details-marker{display:none}
+.spellDetails summary>svg{flex:none;color:var(--teal)}
+.spellDetails[open] summary>svg{transform:rotate(90deg)}
+.spellDetails p{margin:2px 0 8px;padding:8px 10px;border-radius:9px;background:#fffaf0;color:var(--ink);line-height:1.4}
 .journal:has(.cardArt){padding-block:9px}
 .face{background:#fff;color:var(--ink)}
 .face .cardArt{width:100%;height:100%;border-radius:0}
@@ -494,13 +507,20 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
 .felt{display:flex;justify-content:center;align-items:center;gap:clamp(40px,6vw,100px);padding:clamp(23px,4vh,45px) 5px}
 .piles{display:flex;gap:clamp(20px,3.2vw,44px)}
 .stack{width:clamp(110px,15.8vh,160px);text-align:center}.pile{width:100%;display:block;position:relative}
-.topdeck{transform:rotate(-4deg)}
+.drawStack,.watchDeck{position:relative;isolation:isolate}
+.topdeck,.drawStack>.deckMotion{transform:rotate(-4deg)}
+.watchDeck{display:block;width:min(95px,100%)}
+.deckMotion,.deckMotion>.back,.deckImpact{position:absolute;inset:0;pointer-events:none}
+.deckMotion{z-index:1;border-radius:6% / 4.3%}
+.deckMotion>.back,.deckImpact{opacity:0}
+.deckMotion>.back{box-shadow:0 2px var(--ink)}
+.deckImpact{border-radius:inherit;border:3px solid #ffce45;box-shadow:0 0 0 3px #fa6434,0 0 16px 5px #ff872469}
 .pile{border-radius:6% / 4.3%;--edge:-1px 4px #fbefdb,-2px 6px var(--ink);--middle:-2px 7px #fbefdb,-3px 9px var(--ink)}
 .pile[data-depth="1"]{box-shadow:var(--edge)}
 .pile[data-depth="2"]{box-shadow:var(--edge),var(--middle)}
 .pile[data-depth="3"]{box-shadow:var(--edge),var(--middle),-3px 10px #fbefdb,-4px 12px var(--ink)}
 .pile:not([data-depth="0"]) :is(.back,.face){box-shadow:0 2px var(--ink)}
-@media(hover:hover) and (pointer:fine){:where(main:not(.stillCards)) .topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
+@media(hover:hover) and (pointer:fine){:where(main:not(.stillCards)) .topdeck.ready:hover,.topdeck.ready:hover+.deckMotion{transform:rotate(-1deg) translateY(-6px)}}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .saveBurst{position:absolute;inset:0;pointer-events:none}
 .decision:has(>.saveBurst){position:relative}
@@ -641,6 +661,10 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
 }
 @keyframes stepIn{from{transform:scaleX(0)}}
 .decision .option .cardArt{width:34px;flex:none}
+.decision[data-kind="pugMother"] .option .cardArt{width:clamp(60px,21cqi,100px)}
+.decision[data-kind="pugMother"] .option small{display:block;margin-top:5px;line-height:1.3}
+.decision[data-kind="pugQueen"] .intro p{white-space:pre-line;line-height:1.35}
+.decision[data-kind="pugQueen"] .option:last-child:not(:has(.pup)){grid-column:1/-1}
 .decision .orderline .cardArt{width:clamp(40px,7dvh,66px);flex:none}
 .decision .order:has(>:nth-child(5)) .cardArt{width:clamp(34px,5.6dvh,52px)}
 .decision .option:has(.cardArt){justify-content:flex-start;text-align:left}
@@ -1618,6 +1642,7 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
  }
 }
 /* Avoid re-blurring the entire animated table on each video frame. */
+main.play:not(.stillArt) dialog.shade,
 main.play:not(.stillCards) dialog.shade,
 main.play:not(.stillCards) dialog.shade:has(.decision){
  background:var(--shade-fallback);-webkit-backdrop-filter:none;backdrop-filter:none
@@ -1689,10 +1714,10 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 .playerLabel small{color:#355564;margin:3px 0 0;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .chooseTarget{min-width:0;max-width:100%;width:100%;background:#fffdf2;border:2px solid var(--ink);border-radius:12px;padding:6px 10px;min-height:46px}
 .chooseTarget .pup{width:32px}
-.rageBadge{width:28px;height:28px;display:inline-block;object-fit:contain;vertical-align:middle;flex:none;filter:drop-shadow(0 1px 1px #fff5df)}
+.rageBadge{width:28px;height:28px;display:inline-block;object-fit:contain;vertical-align:middle;flex:none}
 .rageReady .chooseTarget{background:#ff926c;color:var(--ink);font-weight:900;box-shadow:0 4px var(--ink);margin-bottom:8px}
 @media(prefers-reduced-motion:no-preference){
- main:not(.calm,.stillCards) .playerchip .rageBadge{animation:rageHop .36s ease-out}
+ main:not(.calm) .playerchip .rageBadge{animation:rageHop .36s ease-out}
 }
 @keyframes rageHop{from{transform:translateY(6px) scale(.7)}55%{transform:translateY(-3px) rotate(-10deg)}}
 .chooseTarget svg{margin-left:auto}

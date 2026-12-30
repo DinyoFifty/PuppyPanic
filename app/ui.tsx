@@ -17,11 +17,11 @@ import {bindEditor,bindHomeKeyboard} from './home-keyboard'
 import {cardSearch} from './hand-order'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
-import {settlePrint,inks,cardPrint,backArt,faceArt,printEdition,explosions,sufferingPrints,printGrid,type BackKind} from './artwork'
+import {settlePrint,inks,cardPrint,backArt,faceArt,printEdition,explosions,sufferingPrints,peekPrints,printGrid,type BackKind} from './artwork'
 import {QrCode,Settings,SlidersHorizontal,Pause,Save,House,Search} from 'lucide-react'
 import {cards} from '../game/model'
-import {deckVersion,rageReserves,tableCounts,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
-import {normalizeCode,validRoomCode,roomHours,soloHost,type SavedRoom} from '../game/model'
+import {quickCutPercent,deckVersion,rageReserves,tableCounts,extraCards,extraRows,lobbyExtras,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraChoice} from '../game/model'
+import {normalizeCode,validRoomCode,roomHours,soloHost,reconnectGraceMs,type SavedRoom} from '../game/model'
 import {read,save} from './identity'
 import {cleanName,cleanInput,limitName,validAvatar,validPlayerId} from '../game/profile'
 import {pups,colors,packs,capacity,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -516,7 +516,7 @@ export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void})
  const canLeave=!playing||r.players.some(q=>q.id!==r.me&&!q.bot&&!q.away)
  return <>
   <p>{paused?'The game will stay paused. Back to home keeps your seat.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave, a bot takes your seat for the rest of the round.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat. You can rejoin while the lobby is open.':'Return home to keep the results and your seat for the next round.'}</p>
-  <p>{playing&&!paused?'If everyone disconnects, the room closes after '+(soloHost(r)?'2 minutes':'30 seconds')+'. Only a host pause saves it for 24 hours.':'Return in this browser within '+roomHours[r.phase]+' hours after everyone disconnects.'}</p>
+  <p>{playing&&!paused?'If everyone disconnects, the room closes after '+reconnectGraceMs/60000+' minutes. Only a host pause saves it for 24 hours.':'Return in this browser within '+roomHours[r.phase]+' hours after everyone disconnects.'}</p>
   <HostBackup r={r} send={send} busy={busy}/>
   {(canPause||!playing||paused)&&<ActionButton action={canPause?'pause':'save'} pendingLabel="Saving…" className="big gold" disabled={busy} onClick={canPause?()=>send({action:'pause'}):paused?home:()=>send({action:'save'})}><Save/>{paused?'Back to home':'Save & exit'}</ActionButton>}
   {canPause&&canLeave&&<p className="fine">If you leave, a bot takes your seat for the rest of the round. Another player becomes host.</p>}
@@ -573,7 +573,7 @@ export function Switch({name,hint,on,setup,command,children,eligible=true,row}:{
  {command.action==='pack'?<span className="packPrint">{children}</span>:children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
 }
 function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;setup:Setup}){
- const enabled=!!r.extraPuppies?.enabled
+ const enabled=lobbyExtras(r).enabled
  // Only a local open should move this player's lobby. Joining a saved
  // room and receiving another player's setup changes leave it alone.
  const panel=useRef<HTMLDetailsElement>(null)
@@ -598,19 +598,19 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
   planReveal(!!choice.checked)
   setup.change(choice)
  }}
- const rows=extraPreview(r.extraPuppies,r.players.length)
+ const rows=extraRows(r)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
- const change=enabled?deck.total-deckPreview({...r,extraPuppies:undefined}).total:0
- const set=(on:boolean,target?:ExtraId|'all'):Toggle=>({action:'extraPuppies',v:on?'on':'off',target})
+ const change=enabled?deck.total-deckPreview({...r,extraPuppies:undefined,curse:false}).total:0
+ const set=(on:boolean,target?:ExtraChoice|'all'):Toggle=>({action:'extraPuppies',v:on?'on':'off',target})
  const bulk=set(!all,'all')
  const locked=setup.locked||!!pendingToggle(setup.pending,bulk)
  return <>
-  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} setup={master} command={set(!enabled)}>
+  <Switch name="Extra Puppies" hint="Choose extra cards, including Puptomic Bomb and Curse of the Dog Butt." on={enabled} setup={master} command={set(!enabled)}>
    <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
   {enabled&&<details ref={panel} className="more extraSetup" open onToggle={reveal}>
-   <summary onClick={()=>planReveal(!panel.current?.open)}>Extra Puppies cards</summary>
+   <summary onClick={()=>planReveal(!panel.current?.open)}>Choose cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
      <small>Deck · {deck.size} cards ({change>0?'+':''}{change}{r.quick?' before cut':''})</small>
@@ -624,10 +624,10 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
      if(e.currentTarget.scrollTop>0)e.currentTarget.dataset.scrolled??=''
     }}>
     {rows.map(({id,eligible,selected,quantity,preview},row)=>{
-     const card=extraCards[id]
-     const shared=id==='reverse2'&&r.packs.includes('rage')
+     const card=id==='curse'||id==='puptomic'?cards[id]:extraCards[id]
+     const copies=id==='reverse2'&&r.packs.includes('rage')?deck.pool[id]??0:quantity
      return <Switch key={id} row={row} name={card.name} on={selected} setup={setup} eligible={eligible}
-      command={set(!selected,id)} hint={<><b>{shared?deck.pool[id]+' total · '+quantity+' from Extras':eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {shared&&'Rage supplies the rest. '}{card.desc}</>}>
+      command={set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':copies+(copies===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
       <CardArt k={id}/>
      </Switch>
     })}
@@ -640,16 +640,17 @@ export function DeckList({r}:{r:View}){
  const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
  const version=r.phase==='lobby'?deckVersion:r.deckVersion??12
  const spares=rageReserves(r.packs,n,version)
+ const spareName=r.revive&&!pool.defuse?'Zombie Defuse':'regular Defuse'
  const withoutRage=spares?tableCounts({...r,packs:r.packs.filter(k=>k!=='rage')},n):null
  const boosts=twinsEnabled&&version>=13&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
  const maxTeam=Math.min(n-1,boosts+2)
  return <><div className="subtitle">{n} players · {size} cards · {draw} in the draw pile{r.quick&&r.phase!=='lobby'?' before the quick cut':''}</div>
- <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {variable&&'Protected cards go back into the pile, so the total depends on the shuffle. '}{r.quick&&'The list below shows copies before the quick cut. '}Tap a card to see its effect.</p>
- {spares>0&&<p>{spares===1?'One regular Defuse starts':'Two regular Defuses start'} in the draw pile. {r.revive&&'These save you without reviving anyone. '}Open a card to compare its count with Rage off.</p>}
+ <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {pool.pugMother&&'One charm and one curse are set aside for Fairy Pug Mother. '}{variable&&'Protected cards go back into the pile, so the total depends on the shuffle. '}{r.quick&&'The list below shows copies before the quick cut. '}Tap a card to see its effect.</p>
+ {spares>0&&<p>{spares===1?`One ${spareName} starts`:`Two ${spareName}s start`} in the draw pile. {pool.defuse?'These save you without reviving anyone. ':null}Open a card to see if Rage changes its count.</p>}
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary>
-  {withoutRage&&<p className="fine">Without Rage · {withoutRage[k]??0} {withoutRage[k]===1?'copy':'copies'} · With Rage · {pool[k]}</p>}
+  {withoutRage&&withoutRage[k]!==pool[k]&&<p className="fine">Without Rage · {withoutRage[k]??0} {withoutRage[k]===1?'copy':'copies'} · With Rage · {pool[k]}</p>}
   <p>{explain(k,r.revive,version)}</p>
   {k==='plusPlus'&&<>
    {boosts>1&&<p>This deck supports up to {boosts} boosts. Each adds one to the effect.</p>}
@@ -658,7 +659,7 @@ export function DeckList({r}:{r:View}){
     plusEffects[key]!.desc+(boosts>1?' Up to '+plusAmount(key,boosts)+' with all boosts.':'')
    }</li>)}</ul>
   </>}
-  {k==='suffer'&&<div className="explosionPrints">{sufferingPrints.map(file=><CardImage key={file} file={file}/>)}</div>}
+  {(k==='suffer'||k==='peekOne')&&<div className="explosionPrints">{(k==='suffer'?sufferingPrints:peekPrints).map(file=><CardImage key={file} file={file}/>)}</div>}
   {k==='boom'&&<div className="explosionPrints">{explosions.map((file,i)=><CardArt key={file} k={k} offset={i}/>)}</div>}
  </details>)}</div>
  {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}
@@ -712,6 +713,7 @@ const gallery:{pack:Exclude<Pack,'zombie'>|'extra';prints:Key[]}[]=[
  {pack:'streak',prints:['mark','streak','see5']},
  {pack:'good',prints:['god','arm','devil']},
  {pack:'bark',prints:['share','bark','alterNow']},
+ {pack:'magic',prints:['pugQueen','sightCharm','willCurse']},
  {pack:'rage',prints:['revealSteal','trap','suffer']},
  {pack:'extra',prints:['reverse2','plusPlus','twins']}
 ]
@@ -720,10 +722,10 @@ function ExpansionGallery({r,close}:{r:View;close:()=>void}){
  const [index,setIndex]=useState(0)
  const {pack,prints}=gallery[index]
  const info=pack==='extra'?{name:'Extra Puppies',description:'Customize your mix of extra cards in Game setup.'}:packs[pack]
- const enabled=pack==='extra'?r.extraPuppies?.enabled:r.packs.includes(pack)
+ const enabled=pack==='extra'?lobbyExtras(r).enabled:r.packs.includes(pack)
  function move(by:number){
   const el=track.current!
-  const smooth=!el.closest('.calm,.stillCards')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+  const smooth=!el.closest('.calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
   el.scrollTo({left:el.clientWidth*(index+by),behavior:smooth?'smooth':'instant'})
  }
  return <Modal title="Expansion gallery" close={close}>
@@ -748,11 +750,11 @@ function ExpansionGallery({r,close}:{r:View;close:()=>void}){
     <div aria-live="polite" aria-atomic="true">
      <small>{index+1} / {gallery.length} · {enabled?'On':'Off'}</small>
      <h3>{info.name}</h3>
+     <span className="handAssist">{prints.map(k=>label(k,r.revive)).join(' · ')}</span>
     </div>
     <button className="circle" aria-label="Next expansion" aria-disabled={index===gallery.length-1} onClick={()=>move(1)}><ChevronRight/></button>
    </div>
    <p>{info.description}</p>
-   <small>{prints.map(k=>label(k,r.revive)).join(' · ')}</small>
   </div>
  </Modal>
 }
@@ -783,6 +785,7 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
  const applying=pending[0]?.action==='preset'
  const setup:Setup={pending,locked:applying||locked&&!pending.length,saving:savingSetup,change:c=>void queue.add(c,readRoom,send)}
  const deck=deckPreview(r)
+ const cut=quickCutPercent(r)
  const total=useCounter(deck.size)
  return <><div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
@@ -814,14 +817,13 @@ export function Lobby({r:room,temporary,send,show,busy:pendingAction,savingBots=
    <div className="tag packHeading">Expansions <span>· {r.packs.filter(k=>k!=='zombie').length} selected</span>
     <button className="pill" aria-label="Expansion gallery" onClick={()=>openGallery(true)}><Layers3 size={18}/> Gallery</button>
    </div>
-   {(['implode','streak','good','bark','rage'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k==='rage'?'trap':k}/></Switch>)}
-   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} setup={setup} command={{action:'curse'}}><CardArt k="curse"/></Switch>
+   {(['implode','streak','good','bark','rage','magic'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k==='rage'?'trap':k==='magic'?'pugQueen':k}/></Switch>)}
    <ExtraSetup r={r} deck={deck} setup={setup}/>
    <details className="more"><summary>More settings</summary>
     <div className="setupBody">
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} setup={setup} command={{action:'meter'}}/>
      <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} setup={setup} command={{action:'combos'}}/>
-     <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} setup={setup} command={{action:'quick'}}/>
+     <Switch name="Quick game" hint={`Cut ${cut===null?'a third':cut+'%'} of the safe pile. Protected cards stay in.`} on={r.quick} setup={setup} command={{action:'quick'}}/>
      <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} setup={setup} command={{action:'untimed'}}/>
      {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} setup={setup} command={{action:'full'}}/>}
      <label htmlFor="reaction">Nope response time</label>
@@ -884,7 +886,9 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
 // Shared Suffering and every frame of the Reverse Attack animation.
 const printTitles:Partial<Record<string,string>>={
  'cards/trap.webp':'trap','cards/suffer.webp':'suffer','cards/suffer-party.webp':'suffer',
- 'cards/revealSteal.webp':'revealSteal','cards/badDecision.webp':'badDecision','cards/reverse2.webp':'reverse2'
+ 'cards/revealSteal.webp':'revealSteal','cards/badDecision.webp':'badDecision','cards/reverse2.webp':'reverse2',
+ 'cards/disguiseCharm.webp':'disguiseCharm','cards/sightCharm.webp':'sightCharm','cards/bottomCharm.webp':'bottomCharm',
+ 'cards/transformCharm.webp':'transformCharm','cards/givingCurse.webp':'givingCurse','cards/excessCurse.webp':'excessCurse'
 }
 // Turn updates change availability and labels more often than the artwork.
 // Keep the image and its ref untouched when the print and art context agree.
@@ -998,10 +1002,10 @@ export function Help({r}:{r:View|null}){
  <li><strong>Respond to a play.</strong> Check the target. You have up to {r?.reaction??10} seconds to pass or play Nope. A Nope can cancel another Nope. Set which plays prompt you in Match preferences.</li>
  <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. {shared?'Any teammate can move or sort cards for the whole team.':'Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement.'} Reset order restores deal order.</li>
  <li><strong>Check a steal.</strong> {shared?'A pair uses your team’s shared order.':'A pair uses your manual order, even when your view is sorted.'} Positions freeze when the picker opens. Only the two players{r?.teams?.length?' and their teammates':''} see the result, including a missed request. Tap the notice or discard pile to review your private history this round.</li>
- <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. An unpaused game closes 30 seconds after everyone disconnects, or 2 minutes if you play alone with bots. For solo play, save your private recovery code before you leave. Paste it under Join room → Recover host seat. In multiplayer, if you lose your saved seat, open the invite, choose Watch game, then Reclaim seat. Confirm your request code with the host before they approve it.</li>
+ <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. An unpaused game closes {reconnectGraceMs/60000} minutes after the last human player disconnects. For solo play, save your private recovery code before you leave. Paste it under Join room → Recover host seat. In multiplayer, if you lose your saved seat, open the invite, choose Watch game, then Reclaim seat. Confirm your request code with the host before they approve it.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
-  <div className="helpintro"><CardArt k="curse"/><strong>Enable this in Game setup to add one copy for 2 to 5 players or two for 6 to 10.</strong></div>
+  <div className="helpintro"><CardArt k="curse"/><strong>{r?.curse?'One':'Turn this on in Extra Puppies to add one'} copy for 2 to 5 players or two for 6 to 10.</strong></div>
   <p>Target a living opponent who has no curse. They can play Nope. Otherwise their cards shuffle and turn face down. Skip and Attack leave the curse in place.</p>
   <p><b>While cursed.</b> Draw or try a random card. A legal card takes effect. An illegal one goes to the discard pile. On another turn, try a blind NOW play. During reactions, pass to keep your cards or risk a blind Nope or Clairvoyance.</p>
   <p><b>Regain sight.</b> Draw safely or survive an explosion. For a save, turn over cards until one works or your hand runs out. Each hidden bomb you uncover needs its own save. Returning a face-down Imploding Puppy face up ends the curse. Drawing one already face up kills you.</p>
@@ -1013,7 +1017,7 @@ export function Help({r}:{r:View|null}){
  {rev&&<p><b>While dead.</b> You keep your cards and marks. Sit out Garbage Collection and Potluck, but contribute to Grave Robber. Death cancels any I’ll Take That claim involving you.</p>}
  <p><b>Imploding Puppy.</b> If you draw it face down, turn it over and hide it in the pile. If it’s already face up, no card can save you.{rev&&' Whoever revives you returns it face up.'}</p>
  <p><b>Streaking Puppy.</b> Keep one Exploding Puppy you draw in your hand. A second one goes off. Losing Streaking Puppy or discarding the hidden bomb also triggers an explosion. If someone takes the bomb, they need the save instead.{rev&&' You cannot pass a bomb through Feed the Dead. If you lose Streaking Puppy while dead and still have the bomb at revival, you die again immediately.'}</p>
- <p><b>Rage Puppies.</b> The deck gets extra Nopes and a fifth pup in each matching set. Rage counts Reverse (2×) and Alter the Future NOW from other packs toward its totals. Extra regular Defuses save you without reviving anyone. The last player starts with Rage. On your turn, pass it to a living rival and pick a shuffled card back. Marks and God Dog stay hidden. A Tower gives up a stash card instead. Rage cannot be Noped and you still owe your turns. Twins share Rage. If its holder dies, it moves to the next living player.</p>
+ <p><b>Rage Puppies.</b> The deck gets extra Nopes and a fifth pup in each matching set. Rage counts Reverse (2×) and Alter the Future NOW from other packs toward its totals. Extra Defuses match the base deck. The last player starts with Rage. On your turn, pass it to a living rival and pick a shuffled card back. Marks and God Dog stay hidden. A Tower gives up a stash card instead. Rage cannot be Noped and you still owe your turns. Twins share Rage. If its holder dies, it moves to the next living player.</p>
  <p><b>Booby Trap Puppy.</b> It explodes when stolen, including by a pair or trio. Drawing one or receiving one as a gift is safe. A save discards the trap.</p>
  <p><b>Barking Puppies.</b> Play one to make the living holder of its partner defuse or explode. Without a match, leave yours face up outside your hand. It cannot act alone again. A player who plays its partner targets you.</p>
  <p><b>Holding both.</b> Tap either card in your hand and choose a living opponent. This works with one puppy already face up. Continue your turn. A save returns neither card to the pile. Discard both at the end of your turn. Nope, Clone and God Dog cannot counter or copy this play.</p>

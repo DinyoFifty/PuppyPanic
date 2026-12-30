@@ -2,7 +2,7 @@ import type {GameDatabase} from './database.ts'
 import {assertInventory,boundEvents,checkHandIds,invariantFailure,StateInvariantError} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
 import {hazardBalance,promoteClaim,spentTwins,twinsStack,twinsTargets} from './twins.ts'
-import {boostCount,enhancedCard,godBoostEnabled,isQueuedAction,specialPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
+import {queenPlan,isCharm,isHex,boostCount,enhancedCard,godBoostEnabled,isQueuedAction,specialPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
 import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -14,7 +14,7 @@ export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
  console.info('room',JSON.stringify({event,at:now}))
 }
-const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild offer takeOffer dilemma discardTwo suffer'.split(' '))
+const jobs=new Set('excess trim rotate pugQueen pugMother chooseSpell moveSpell peekOne batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild offer takeOffer dilemma discardTwo suffer'.split(' '))
 const registered=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
 const beforeTwins=(k:string)=>k!=='twins'&&registered(k)
 // A newer deal may be stored while a build with Twins disabled is running.
@@ -110,6 +110,14 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
     j.k===undefined&&(j.type==='block'||j.ids)))return validStealPair(r,j,players)
  switch(j.type){
   case 'claim':return !!j.pass&&(j.k==='defuse'||j.k==='zombie')
+  case 'peekOne':return j.k==='peekOne'&&r.deck.length>0
+  case 'rotate':return j.k==='rotate'&&players.some(q=>!q.dead&&(q.charm||q.hex))
+  case 'pugMother':return j.k==='pugMother'&&!!r.sealed
+  case 'pugQueen':return j.k==='pugQueen'&&!!j.ids&&!!queenPlan(players,j.ids)
+  case 'chooseSpell':return j.k==='moveOne'
+  case 'moveSpell':return !!j.to&&(isCharm(j.k)||isHex(j.k))
+  case 'trim':return j.k==='shrinkCurse'
+  case 'excess':return j.k==='excessCurse'
   case 'batDiscard':return j.k==='hipBat'
   case 'recover':return j.k==='archaeology'
   case 'block':case 'watch':return !!j.pass
@@ -142,9 +150,13 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
    }
    return j.ids.every(id=>!!target.hand[Number(id)])
   }
-  case 'give':return !!j.k&&(j.k!=='feed'&&j.k!=='favor'||!!j.to&&j.to!==j.who)
+  case 'give':return (j.n===undefined||Number.isSafeInteger(j.n)&&j.n>=1&&j.n<=4)&&!!j.k&&(j.k!=='feed'&&j.k!=='favor'||!!j.to&&j.to!==j.who)
   case 'insert':return j.k==='up'||j.k==='boom'||j.k==='bark'||j.k==='implode'
-  case 'danger':return j.k==='boom'||j.k==='bark'||j.k==='devil'||j.k==='trap'&&r.packs.includes('rage')
+  case 'danger':{
+   const source=players.find(p=>p.id===j.who)
+   if(j.as!==undefined&&(j.as!=='transform'||source?.charm!=='transformCharm'||source.cursed||source.hand.length<3))return false
+   return j.k==='boom'||j.k==='bark'||j.k==='devil'||j.k==='trap'&&r.packs.includes('rage')
+  }
   default:return true
  }
 }
@@ -152,7 +164,7 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
 // belong in a team's saved state.
 const teamFields=new Set<string>([
  'id','members','activeMember','rotationIndex','botSince','hand','layout','layoutVersion','protection',
- 'dead','cause','outTurn','placement','cursed','curseUntilDraw','barking','extraBarking','hipBat','claim','inheritedClaims'
+ 'dead','cause','outTurn','placement','cursed','curseUntilDraw','barking','extraBarking','charm','hex','hipBat','claim','inheritedClaims'
 ] satisfies (keyof Team)[])
 function validSharedHand(t:Team,card:typeof registered){
  if(!Array.isArray(t.hand)||!t.hand.every(c=>typeof c.id==='string'&&c.id&&card(c.k)&&(c.mark===undefined||typeof c.mark==='boolean'))||
@@ -180,7 +192,7 @@ function validTeams(r:Room,seats:Set<string>,card:typeof registered){
  // Empty seat defaults must never turn into a second hand or status store.
  return r.players.every(p=>!('members' in p)&&!('protection' in p)&&!('inheritedClaims' in p)&&!('extraBarking' in p)&&(remaining.has(p.id)||
   !p.hand.length&&p.dead===false&&p.cause===null&&
-  [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn,p.placement].every(x=>x===undefined)))
+  [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.charm,p.hex,p.hipBat,p.outTurn,p.placement].every(x=>x===undefined)))
 }
 function validReservations(r:Room,players:Entity[],owners:Set<string>){
  // A merge can preserve one reservation per original member. A card ID
@@ -289,6 +301,9 @@ function assertState(r:Room,code:string){
   invariantFailure('phase')
  if(!validOwnership(r))invariantFailure('ownership','Invalid team ownership')
  if(!validStructure(r,code))invariantFailure('snapshot')
+ if(r.sealed!==undefined&&(!r.packs.includes('magic')||r.phase==='lobby'||!Array.isArray(r.sealed)||r.sealed.length!==2||!isCharm(r.sealed[0])||!isHex(r.sealed[1])))invariantFailure('inventory')
+ if(entities(r).some(p=>p.charm!==undefined&&!isCharm(p.charm)||p.hex!==undefined&&!isHex(p.hex)||
+    (p.charm||p.hex)&&(!r.packs.includes('magic')||r.phase==='lobby')))invariantFailure('status')
  if(!count(r.debt))invariantFailure('attack')
  const owners=entities(r)
  if(r.phase==='play'&&r.packs.includes('rage')?!owners.some(p=>p.id===r.rageHolder&&!p.dead):r.rageHolder!==undefined)

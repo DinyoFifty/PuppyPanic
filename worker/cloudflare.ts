@@ -1,7 +1,7 @@
 import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
-import {normalizeCode,reconnectGraceMs,soloGraceMs,validRoomCode,type View,type SavedRoom} from '../game/model.ts'
+import {normalizeCode,reconnectGraceMs,validRoomCode,type View,type SavedRoom} from '../game/model.ts'
 import {savedRoom} from '../game/profile.ts'
 import {commandBytes,readCommand} from '../game/protocol.ts'
 import {permitted,slowDown} from '../game/limits.ts'
@@ -28,6 +28,7 @@ type Change={code:string;touched:number;expires:number;seats:SeatIndex[];scores:
 type Connection={code:string;build:string;since:number;frames:number;
  binding?:{guest:string;watch:boolean;tab?:string;epoch?:number;sync?:boolean}}
 const gameProtocol='1'
+const activeDirectoryRefreshMs=15_000
 const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
 // Dedicated instance, separate from player state and every room's alarm.
 const intake=(env:Env,r:Report)=>env.DIRECTORY.getByName('telemetry-v1').ingest(r)
@@ -142,9 +143,8 @@ export class GameRoom extends DurableObject<Env>{
  private lastPublished=''
  private lastSync=0
  private needsSync(row:Row){
-  // Refresh the directory before a short reconnect deadline can age out.
-  const live=(row.expires_at??Infinity)-row.touched<=soloGraceMs
-  return row.touched-this.lastSync>=(live?reconnectGraceMs/2:60000)
+  const live=(row.expires_at??Infinity)-row.touched<=reconnectGraceMs
+  return row.touched-this.lastSync>=(live?activeDirectoryRefreshMs:60000)
  }
  // Each hibernating reader must still own its original authenticated lease.
  // No push is required for correctness. A missed frame falls back to a poll.
@@ -205,7 +205,7 @@ export class GameRoom extends DurableObject<Env>{
   // A silent disconnect can happen just before the next index refresh. Keep
   // the listing through that gap. The room's own deadline and purge remain
   // authoritative, and an explicit disconnect publishes the exact deadline.
-  const overlap=seats.some(s=>s.summary.phase==='play'&&s.summary.pausedAt==null&&!s.summary.sleeping)?reconnectGraceMs/2:0
+  const overlap=seats.some(s=>s.summary.phase==='play'&&s.summary.pausedAt==null&&!s.summary.sleeping)?activeDirectoryRefreshMs:0
   await directory(this.env).publish({code,seats,scores,touched:row?.touched??0,expires:(row?.expires_at??0)+overlap})
   if(scores.length)sql.exec('DELETE FROM results')
   this.lastPublished=key

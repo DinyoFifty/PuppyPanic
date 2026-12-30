@@ -6,6 +6,103 @@ const {tick}=await import('../game/engine.ts')
 const {setTeamAvailability}=await import('../game/entities.ts')
 const {botPaces,turnMs}=await import('../game/model.ts')
 
+test('Shared spell choices survive reload and only the controller can distribute the spells',()=>{
+ const {r,show,give,id,play,choose,reject,reload}=game(5,true,false,false,undefined,true)
+ give(0,'twins','pugMother','pugQueen')
+ play(0,[0],id(1))
+ const team=r.teams[0],charm=r.sealed[0]
+ play(0);reload()
+ assert.equal(show(0).prompt.kind,'pugMother')
+ assert.equal(show(1).prompt.readOnly,true)
+ assert.equal(show(2).prompt,null)
+ reject(()=>choose(1,'0'))
+ choose(0,'0')
+ assert.equal(r.teams[0].charm,charm)
+ r.players[2].hex='willCurse'
+ play(0);choose(0,team.id);reload()
+ assert.equal(show(0).prompt.cards[0],'willCurse')
+ assert.equal(show(1).prompt.readOnly,true)
+ reject(()=>choose(1,id(3)))
+ reject(()=>choose(0,team.id))
+ choose(0,id(3));reload()
+ assert.equal(show(0).prompt.options[0].v,'confirm')
+ choose(0,'confirm');reload()
+ assert.equal(r.teams[0].charm,charm)
+ assert.equal(r.players[3].hex,'willCurse')
+ assert(!r.players[2].hex)
+})
+
+test('A NOW card cannot give an inactive teammate control of a Disguise steal',()=>{
+ for(const k of ['now','alterNow','feed']){
+  const {r,give,play,id,act,reload,reject,show}=game(5,true,false,false,17,true)
+  r.combos=true
+  give(0,'twins',k)
+  give(2,'dog4')
+  play(0,[0],id(1))
+  r.teams[0].charm='disguiseCharm'
+  reload()
+  const combo={slots:[0],v:'disguise',target:id(2)}
+  reject(()=>act(1,'play',combo))
+  act(0,'play',combo)
+  assert.equal(show(0).prompt.kind,'steal')
+  reload()
+ }
+})
+
+test('Three boosts and Extra Favor Curse split Favor into four cards then one',()=>{
+ const {r,give,id,act,play,choose,show,reload}=game(10,true,false,false,undefined,true)
+ give(0,'twins','plusPlus','plusPlus','favor')
+ give(2,'dog4','dog4','dog5','dog5','skip','skip','attack','attack')
+ play(0,[0],id(1))
+ r.teams[0].hand.push({k:'god',id:crypto.randomUUID()})
+ r.players[2].hex='givingCurse'
+ act(0,'play',{slots:[0,1,3,2],boost:true,target:id(2)})
+ reload()
+ assert.equal(show(2).prompt.select,4)
+ choose(2,'0,1,2,3')
+ reload()
+ assert.equal(show(2).prompt.title,'Plus Plus + Favor')
+ assert.equal(show(2).prompt.select,undefined)
+ choose(2,'0')
+ assert.equal(show(2).prompt,null)
+ assert.equal(show(2).hand.length,3)
+ assert.equal(show(0).hand.length,5)
+ reload()
+})
+
+test('A failed blind NOW attempt during the shared turn pays the team’s Excess discard',()=>{
+ const {r,give,play,act,id,take,reload}=game(5,true,false,true,undefined,true)
+ give(0,'twins','dog4','dog5')
+ play(0,[0],id(1))
+ r.playedTurn=0
+ Object.assign(r.teams[0],{hex:'excessCurse',cursed:true})
+ r.deck.unshift(take('skip'))
+ act(1,'blind')
+ assert.equal(r.teams[0].hand.length,1)
+ assert.equal(r.playedTurn,1)
+ act(0,'draw')
+ assert(!r.queue.length)
+ assert.equal(r.teams[0].hand.length,2)
+ reload()
+})
+
+test('Discarding a held Twins satisfies Excess without ending the turn',()=>{
+ const {r,give,take,play,id,act,reload}=game(6,true,false,false,undefined,true)
+ give(0,'twins','dog4')
+ play(0,[0],id(1))
+ const team=r.teams[0]
+ r.playedTurn=0
+ team.hex='excessCurse'
+ team.hand.push({k:take('twins'),id:crypto.randomUUID()})
+ r.deck.unshift(take('skip'))
+ play(0,[1])
+ assert.equal(r.active,team.id)
+ act(0,'draw')
+ assert.deepEqual(team.hand.map(c=>c.k),['dog4','skip'])
+ assert.notEqual(r.active,team.id)
+ reload()
+})
+
 function pair(keys=[],n=4,bark=false){
  const g=game(n,true,bark)
  g.give(0,'twins',...keys)

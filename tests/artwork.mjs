@@ -2,8 +2,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
-import {cards,label,counts,packList} from '../game/model.ts'
-import {inks,cardPrint,faceArt,backArt,explosions,sufferingPrints,printEdition,printGrid} from '../app/artwork.ts'
+import {spells,cards,label,counts,packList} from '../game/model.ts'
+import {inks,cardPrint,faceArt,backArt,explosions,sufferingPrints,peekPrints,printEdition,printGrid} from '../app/artwork.ts'
 import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,watchLoopBoundary,watchPlayback,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 // Art manifests, URLs and compact clip lookups all use forward slashes.
@@ -16,7 +16,7 @@ test('Returning cards keep their print paintable before the decoder resumes',()=
  assert.match(css,/\.cardMotion\.playing\{opacity:1\}/)
 })
 
-test('All 56 game keys resolve to a reviewed print, color and readable name',()=>{
+test('All 70 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
   const bytes=readFileSync('public/'+faceArt(k))
@@ -32,8 +32,8 @@ test('All 56 game keys resolve to a reviewed print, color and readable name',()=
    assert(heading.split('\n').length<=2)
   }
  }
- assert.equal(Object.keys(cards).length,56)
- assert.equal(hashes.size,55) // 'up' is the same physical Imploding Puppy.
+ assert.equal(Object.keys(cards).length,70)
+ assert.equal(hashes.size,69) // 'up' is the same physical Imploding Puppy.
  assert.equal(faceArt('twins'),'cards/twins.webp')
  assert.equal(faceArt('up'),faceArt('implode'))
  assert.equal(faceArt('zombie',false),faceArt('defuse'))
@@ -47,13 +47,15 @@ test('All 56 game keys resolve to a reviewed print, color and readable name',()=
 
 test('Every dealt, mat, orientation and saved-game ID has a reviewed illustration',()=>{
  const keys=Object.keys(cards)
- const pool=counts(packList,5,true,true,false,true,undefined,{enabled:true,excluded:[]})
+ const pool=counts(packList,5,true,true,false,true,undefined,{enabled:true,excluded:[],puptomic:true})
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.equal(pool.twins,1)
- assert.equal(pool.defuse,1)
- assert.deepEqual([...dealt,'god','devil','up'].sort(),keys.sort())
+ assert.equal(pool.zombie,6)
+ assert.equal(pool.defuse,undefined)
+ assert.equal(counts(packList,5,true,true,false,true,16).defuse,1)
+ assert.deepEqual([...dealt,'defuse','god','devil','up'].sort(),keys.sort())
  const expected=new Set(['dogs.webp','rage-puppy.webp','puppies.webp','puppies-small.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
-  ...Object.values(backArt),...explosions,...sufferingPrints,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
+  ...Object.values(backArt),...explosions,...sufferingPrints,...peekPrints,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
@@ -80,31 +82,33 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  }
 })
 
-test('58 different fronts and two backs, with stable Exploding Puppy and Shared Suffering scenes',()=>{
- const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints])
+test('73 different fronts and two backs, with stable Exploding Puppy, Shared Suffering and Peek scenes',()=>{
+ const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints,...peekPrints])
  const backs=new Set(Object.values(backArt))
- assert.equal(faces.size,58)
+ assert.equal(faces.size,73)
  assert.equal(backs.size,2)
  assert.equal(backArt.god,backArt.devil)
  assert.equal(backArt.duel,backArt.god)
  assert.notEqual(backArt.deck,backArt.duel)
  const hashes=[...faces,...backs].map(file=>createHash('sha256').update(readFileSync('public/'+file)).digest('hex'))
- assert.equal(new Set(hashes).size,60)
+ assert.equal(new Set(hashes).size,75)
  assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
  assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,printEdition(id)))),new Set(explosions))
  assert.deepEqual(sufferingPrints,['cards/suffer.webp','cards/suffer-party.webp'])
  assert.deepEqual(new Set(['a','b'].map(id=>faceArt('suffer',true,printEdition(id)))),new Set(sufferingPrints))
+ assert.deepEqual(peekPrints,['cards/peekOne.webp','cards/peek-recon.webp'])
+ assert.deepEqual(new Set(['a','b'].map(id=>faceArt('peekOne',true,printEdition(id)))),new Set(peekPrints))
  for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])
 })
 
 test('Card motion follows the visible print, including aliases and both blind positions',()=>{
- const fronts=[...new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints])]
+ const fronts=[...new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions,...sufferingPrints,...peekPrints])]
  assert.equal(motionPath(backArt.deck),undefined)
  assert.equal(motionPath('setup/extra-puppies.webp'),undefined)
  assert.equal(motionPath(faceArt('up')),motionPath(faceArt('implode')))
  assert.equal(motionPath(faceArt('zombie',false)),motionPath(faceArt('defuse')))
  for(const kind of ['duel','god','devil'])assert.equal(motionPath(backArt[kind]),'./motion/duel.mp4')
- assert.deepEqual(fronts.filter(file=>!motionPath(file)).sort(),[faceArt('badDecision'),faceArt('revealSteal'),...sufferingPrints,faceArt('trap')].sort())
+ assert.deepEqual(fronts.filter(file=>!motionPath(file)).sort(),[...spells.map(k=>faceArt(k)),peekPrints[1],faceArt('puptomic'),faceArt('badDecision'),faceArt('revealSteal'),...sufferingPrints,faceArt('trap')].sort())
  const files=[...fronts,backArt.duel].filter(motionPath).map(print=>'app/'+motionPath(print).slice(2))
  assert.deepEqual(files.sort(),artPaths('app/motion/**/*').sort())
  const hashes=new Set()

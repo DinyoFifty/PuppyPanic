@@ -7,7 +7,6 @@ export const clips={
  fuse:[839,1065],
  defuse:[1945,788],
  blast:[2773,1200],
- implode:[4012,811],
  zombie:[4863,876],
  revive:[5779,1205],
  nope:[7025,527],
@@ -30,6 +29,8 @@ export const clips={
  dig:[21401,1299],
  turn:[22740,585],
  victory:[23365,2125],
+ implode:[25630,1740],
+ puptomic:[27440,2140],
 } as const
 export type Sound=keyof typeof clips
 
@@ -50,7 +51,7 @@ export const menuClips={
  'Shiba Inu':[6422,280],
  'French Bulldog':[6745,716],
  revive:[7502,790],
- implode:[8335,586],
+ magic:[8330,600],
  streak:[8962,551],
  good:[9555,766],
  bark:[10363,589],
@@ -71,6 +72,8 @@ export const menuClips={
  untimed:[19914,612],
  full:[20568,503],
  rage:[21165,745],
+ implode:[22103,1740],
+ puptomic:[23913,2140],
 } as const
 export type MenuSound=keyof typeof menuClips
 export function isMenuSound(key:string):key is MenuSound{

@@ -13,7 +13,7 @@ import {soundChange} from './effects'
 import type {ReceivedView} from './play'
 import {Preferences,SettingsPanel} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
-import {PreferenceStore} from './preference-store'
+import {PreferenceStore,readAnimations,visitorAnimations} from './preference-store'
 import {GameAudio} from './audio'
 import {guardClicks,showPress,stopRepeat} from './input'
 import {MovingRows} from './row-motion'
@@ -117,10 +117,12 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   return ()=>clearTimeout(timer)
  },[serverNotice])
  const [prefs,setPrefs]=useState<Options>(()=>options({motion:read('visitor.motion')!=='0'}))
- const [animations,setAnimations]=useState(()=>({cards:read('visitor.cards')==='1',ui:read('visitor.ui')!=='0'}))
+ const [animations,setAnimations]=useState(()=>readAnimations(visitorAnimations))
  const reduce=useSyncExternalStore(watchReducedMotion,()=>!!reduced&&reduced.matches,()=>false)
- const cardMotion=prefs.motion&&animations.cards&&!reduce
- const uiMotion=prefs.motion&&animations.ui&&!reduce
+ const motion=prefs.motion&&!reduce
+ const artwork=motion&&animations.artwork
+ const cardMotion=motion&&animations.movement
+ const uiMotion=motion&&animations.ui
  const preferences=useRef<PreferenceStore|null>(null)
  const [audio]=useState(()=>new GameAudio())
  const [custom,setCustom]=useState(()=>read('customSounds')!=='0')
@@ -598,7 +600,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
     if(entering){
      // Carry over only choices explicitly saved before the first room.
-     for(const [from,to] of [['visitor.cards',store.animationKeys.cards],['visitor.ui',store.animationKeys.ui],['favoritePup.','favoritePup.'+profile.playerId]]){
+     const transfers=Object.entries(store.animationKeys).map(([kind,to])=>['visitor.'+kind,to])
+     for(const [from,to] of [...transfers,['favoritePup.','favoritePup.'+profile.playerId]]){
       const value=read(from)
       if(value&&save(to,value))remove(from)
      }
@@ -803,7 +806,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     if(e.key==='ep.customSounds')setCustom(read('customSounds')!=='0')
     if(e.key==='ep.volume'){const level=savedVolume();audio.setVolume(level);setVolume(level)}
     const store=preferences.current
-    if(store&&(e.key==='ep.'+store.animationKeys.cards||e.key==='ep.'+store.animationKeys.ui))setAnimations(store.animations)
+    const keys=store?.animationKeys??visitorAnimations
+    if(Object.values(keys).some(key=>e.key==='ep.'+key))setAnimations(readAnimations(keys))
     if(store&&e.key==='ep.'+store.key&&e.newValue)setPrefs(store.reload())
     const room=current.current
     if(room&&e.key==='ep.'+leaseKey(room.code)&&lost(room)){supersede();return}
@@ -1144,10 +1148,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet active={loaded&&needsArt} motion={loaded&&cardMotion} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
+ return <CardSet active={loaded&&needsArt} motion={loaded&&artwork} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&!refreshing&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
-  data-sending={r?.phase==='play'&&!blocked&&(busy&&pendingAction!=='arrange'||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
+  data-sending={r?.phase==='play'&&!blocked&&(busy&&pendingAction!=='arrange'||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')+(artwork?'':' stillArt')}>
   <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
   {(refreshing||r&&home&&!resume)&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}>
@@ -1161,8 +1165,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     !table?<div className="connecting">{tableFailed?
      <><p role="status">Couldn’t load the table.</p><button className="big gold" onClick={()=>{setTableFailed(false);tryLoad(n=>n+1)}}>Retry</button></>:
      <><p role="status">Loading table…</p>{prefs.tips&&<LoadingTips motion={uiMotion}/>}</>}</div>:
-    r.spectator?<table.Spectator r={r} send={send} busy={unavailable} home={()=>reset()}/>:
-    r.phase==='end'?<table.Winner unlocks={unlocks} celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.spectator?<table.Spectator r={r} cardMotion={cardMotion} uiMotion={uiMotion} covered={!!modal||blocked} send={send} busy={unavailable} home={()=>reset()}/>:
+    r.phase==='end'?<table.Winner unlocks={unlocks} celebrate={celebrate&&uiMotion} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {!r&&modal==='about'&&<About close={close} erase={erase} visitor={!hasGuest}/>}
   {!r&&seatChoice&&<LobbySeatChoice {...seatChoice} send={send} busy={unavailable} close={()=>setSeatChoice(undefined)}/>}
@@ -1172,7 +1176,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     setMotion={motion=>remember({...prefs,motion})}
     animations={animations} setAnimation={(kind,on)=>{
      const store=preferences.current
-     save(store?store.animationKeys[kind]:'visitor.'+kind,on?'1':'0')
+     save((store?.animationKeys??visitorAnimations)[kind],on?'1':'0')
      setAnimations(previous=>({...previous,[kind]:on}))
     }}
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}

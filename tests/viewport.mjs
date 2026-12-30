@@ -26,6 +26,10 @@ try{
   page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,220))})
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForFunction(()=>window.renderFixture!==undefined)
+  if(mobile){
+   await handSelection(page,'board')
+   await handSelection(page,'longHand')
+  }
   for(const [w,h] of mobile?sizes.slice(0,6):sizes.slice(6)){
    for(const [width,height] of [[w,h],[h,w]]){
     await page.setViewportSize({width,height})
@@ -96,6 +100,68 @@ try{
 }
 assert.deepEqual(failures,[])
 console.log(engine,'passed',sizes.length*2,'viewports')
+
+async function handSelection(page,screen){
+ await page.setViewportSize({width:393,height:635})
+ await page.evaluate(async screen=>{
+  window.renderFixture(screen)
+  await document.fonts.ready
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  const main=document.querySelector('main')
+  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
+  scroller.scrollTop=scroller.scrollHeight
+ },screen)
+ const rack=page.locator('.rack')
+ const bottom=()=>rack.evaluate(el=>el.getBoundingClientRect().bottom)
+ const start=await bottom()
+ assert.ok(start<=635,'hand starts inside the viewport')
+ const dock=page.locator('.actionDock')
+ async function checkPrompt(){
+  const bounds=await dock.boundingBox()
+  const hud=await page.locator('.nav').evaluate(el=>el.getBoundingClientRect().bottom)
+  assert.ok(bounds.y>=hud&&bounds.y+bounds.height<=635,'prompt fits below the header')
+ }
+ if(screen==='longHand'){
+  await rack.locator('.inhand').last().tap()
+  await checkPrompt()
+  await dock.getByRole('button',{name:'Clear selection'}).tap()
+  await dock.waitFor({state:'detached'})
+  const shift=(await bottom())-start
+  assert.ok(Math.abs(shift)<2,'long hand moved by '+shift+'px after clearing')
+  // Only part of row three is visible. Tap without Playwright auto-scrolling.
+  const third=rack.locator('.inhand').nth(9)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await third.evaluate(el=>{
+   const main=el.closest('main')
+   const root=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
+   root.scrollTop+=el.getBoundingClientRect().top-580
+  })
+  const pos=await third.boundingBox()
+  assert.ok(pos.y<610&&pos.y+pos.height>635)
+  await page.touchscreen.tap(pos.x+25,pos.y+22)
+  await page.waitForFunction(()=>{
+   const card=document.querySelector('.rack .chosen')
+   return card&&card.getBoundingClientRect().bottom<innerHeight
+  })
+  await page.waitForTimeout(420)
+  const row=await third.boundingBox()
+  assert.ok(row.y+row.height>=600&&row.y+row.height<=627,'third row settles just above the bottom')
+  await checkPrompt()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  return
+ }
+ // Tap screen coordinates so Playwright cannot scroll a clipped card back into view.
+ for(const [slot,open] of [[7,true],[4,true],[4,false]]){
+  const button=rack.locator('.inhand').nth(slot)
+  const card=await button.boundingBox()
+  await page.touchscreen.tap(card.x+card.width/2,card.y+card.height/2)
+  await dock.waitFor({state:open?'visible':'detached'})
+  if(open)await checkPrompt()
+  assert.equal(await button.getAttribute('aria-pressed'),String(open))
+  const shift=(await bottom())-start
+  assert.ok(Math.abs(shift)<2,'hand moved by '+shift+'px on slot '+slot)
+ }
+}
 
 function measure(screen){
  const errors=[]

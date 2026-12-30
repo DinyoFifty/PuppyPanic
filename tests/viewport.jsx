@@ -22,8 +22,12 @@ const stats={wins:32,games:80,saves:120,tricks:3500,draws:800,deaths:48}
 let release
 window.renderFixture=screen=>{
  release?.()
- const phase=screen==='lobby'?'lobby':['board','target','single','preview'].includes(screen)?'play':'home'
+ const phase=screen==='lobby'?'lobby':['board','longHand','target','single','preview'].includes(screen)?'play':'home'
  const r={...table,phase}
+ if(screen==='longHand'){
+  r.hand=[...hand,...hand.map(card=>({...card,id:'extra-'+card.id}))]
+  r.legal=r.hand.map(()=>true)
+ }
  if(screen==='preview')r.active='p1'
  if(screen==='target'||screen==='single')r.prompt={kind:'target',title:'Choose a player',desc:'Choose a rival.',
   options:players.slice(1,screen==='single'?2:10).map(p=>({v:p.id,label:p.name,dog:p.dog}))}
@@ -38,7 +42,7 @@ window.renderFixture=screen=>{
    {phase==='lobby'&&<Lobby {...props}/>}
    {phase==='play'&&<Board {...props} effect={noop} tips/>}
    {screen==='board'&&<div className="pullPuppy"><PullPuppy/></div>}
-   {screen==='settings'&&<Modal title="Settings" close={noop}><SettingsPanel motion animations={{cards:true,ui:true}} volume={.5}/></Modal>}
+   {screen==='settings'&&<Modal title="Settings" close={noop}><SettingsPanel motion animations={{artwork:true,movement:true,ui:true}} volume={.5}/></Modal>}
    {screen==='stats'&&<Modal title="My stats" close={noop}><StatsPanel s={stats}/></Modal>}
   </main>
  </>))

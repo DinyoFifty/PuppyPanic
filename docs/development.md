@@ -16,7 +16,7 @@ Use Node.js 24 and run `npm ci` from the repository root. Run `npm run dev` to s
 
 ## Home and lobby design
 
-The pup picker uses the existing sprite and arrow controls for adjacent choices. Its ink strokes adapt [React Bits ClickSpark](https://github.com/DavidHDev/react-bits/blob/7b3b7c299dcb84a213443be19245cbdf9df617a4/src/ts-default/Animations/ClickSpark/ClickSpark.tsx) by David Haz to a short CSS effect on selection. Check keyboard use, narrow landscape, skipped avatars, reduced motion and UI Animation off when changing this area.
+The pup picker uses the existing sprite and arrow controls for adjacent choices. Its ink strokes adapt [React Bits ClickSpark](https://github.com/DavidHDev/react-bits/blob/7b3b7c299dcb84a213443be19245cbdf9df617a4/src/ts-default/Animations/ClickSpark/ClickSpark.tsx) by David Haz to a short CSS effect on selection. Check keyboard use, narrow landscape, skipped avatars, reduced motion and Interface Animations off when changing this area.
 
 The design pass used [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) for touch and accessibility guidance and [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) for hierarchy and visual consistency. Neither runs in the game.
 
@@ -45,7 +45,7 @@ npm run test:worker
 
 The Worker tests load the bundle produced by `npm run build`. The build runs Wrangler in dry-run mode and writes the static client to `out/`.
 
-The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players. Use `npm run simulate -- --extras --curse --snapshots` to include all eligible Extra Puppies, Curse and per-move saved-state checks. Twins enters the deal from three seats up. Add `--rage` to the simulation flags to exercise Rage Puppies at every table size independently of Quick game.
+The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players. Use `npm run simulate -- --extras --curse --snapshots` to include all eligible Extra Puppies, Curse and per-move saved-state checks. Twins enters the deal from three seats up. Add `--magic` to include Curse You! and check both sealed spells. Add `--rage` to the simulation flags to exercise Rage Puppies at every table size independently of Quick game.
 
 Run `node tests/rage-balance.mjs zombies 250 2 10` for 250 seeded all-bot games per table size. Use `classic` for Rage with revivals off, `all` for all packs with Extras, Curse and combos, or `quick` for that same mix with the Quick cut. Each JSON line has one table size. Inventory copies and duel mat counts are per game. Opening hands, pile, stash, cut and gameplay counters are totals across seeds. Divide those by games for means. Median, p90 and longest are turn counts. The runner checks all physical copies at the deal and after each tick.
 

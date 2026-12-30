@@ -1,5 +1,5 @@
 import {schema,database,adapter} from './service-fixture.mjs'
-import {botPaces,presenceGraceMs,reconnectGraceMs,soloGraceMs} from '../game/model.ts'
+import {botPaces,presenceGraceMs,reconnectGraceMs} from '../game/model.ts'
 import {dispatch,failure,identity,readPreferences} from '../game/service.ts'
 import {permitted,slowDown} from '../game/limits.ts'
 import {directorySeats} from '../game/lifecycle.ts'
@@ -703,11 +703,11 @@ test('Solo bot rooms obey the phase deadline measured from their latest heartbea
   code=(await api(0,'create',{name:'Host'})).code
   await api(0,'bot')
   if(playing)await api(0,'start')
-  wait(playing?soloGraceMs-1:45000)
+  wait(playing?reconnectGraceMs-1:45000)
   await api(0,'view')
-  wait(soloGraceMs-1)
+  wait(reconnectGraceMs-1)
   assert.equal((await saved(0)).length,1)
-  wait((playing?soloGraceMs:2*hour)-soloGraceMs+1)
+  wait(playing?1:2*hour-reconnectGraceMs+1)
   if(playing)await api(0,'rejoin',{},404)
   assert.deepEqual(await saved(0),[])
   assert(!sqlite.prepare('SELECT 1 FROM rooms WHERE code=?').get(code))
@@ -828,10 +828,12 @@ test('Extra Puppies keeps host choices through saving, eligibility changes and h
  r=await edit('off')
  await api(0,'save')
  const saved=await api(0,'rejoin')
- assert.deepEqual(saved.extraPuppies,{enabled:false,excluded:['twins','hipBat']})
+ assert.deepEqual(saved.extraPuppies,{enabled:false,excluded:['twins','hipBat'],puptomic:true,savedCurse:true})
+ assert.equal(saved.curse,false)
  r=await api(0,'bot')
  r=await edit('on')
  assert.deepEqual(r.extraPuppies.excluded,['twins','hipBat'])
+ assert(r.extraPuppies.puptomic&&r.curse)
  assert.deepEqual((await api(1,'view')).extraPuppies,r.extraPuppies)
  await api(0,'leave')
  r=await api(1,'view')
@@ -1018,7 +1020,7 @@ test('Room TTLs cover solo and shared tables, exact UTC boundaries, and heartbea
   await api(0,'bot')
   await api(0,'pack',{pack:'bark'})
   if(play)await api(0,'start')
-  const duration=play?(shared?reconnectGraceMs:soloGraceMs):2*hour
+  const duration=play?5*60_000:2*hour
   const before=state()
   await api(0,'disconnect')
   if(shared)assert((await api(1,'disconnect')).sleeping)
@@ -1248,7 +1250,7 @@ test('A solo host reuses one private code while each recovery replaces the brows
  const recover={tabId:crypto.randomUUID(),reclaim:true,hostKey}
  await api(1,'rejoin',recover,403)
  await api(0,'disconnect',lease)
- const deadline=Date.now()+120000
+ const deadline=Date.now()+300000
  wait(60000)
  const watching=await api(1,'spectate')
  assert.equal(watching.closesAt,deadline)
@@ -1258,7 +1260,7 @@ test('A solo host reuses one private code while each recovery replaces the brows
  await api(1,'rejoin',{...recover,hostKey:crypto.randomUUID()},403)
  await api(1,'rejoin',{...recover,hostKey:undefined},403)
  assert.equal((await api(1,'spectate')).closesAt,deadline)
- wait(59999)
+ wait(deadline-Date.now()-1)
  const restored=await api(1,'rejoin',recover)
  assert.equal(restored.me,host.me)
  assert.equal(restored.host,host.me)
@@ -1324,7 +1326,7 @@ test('A finished round clears session tokens but preserves the solo code through
  const match=await api(1,'start',current)
  assert(match.hostKey===host.hostKey)
  await api(1,'disconnect',current)
- wait(soloGraceMs+1)
+ wait(reconnectGraceMs+1)
  await api(2,'rejoin',{tabId:crypto.randomUUID(),hostKey:host.hostKey,reclaim:true},404)
 })
 test('Lobby handoff moves authority and rotates the private host code without moving either seat',async t=>{
@@ -1410,7 +1412,7 @@ test('An older suspended room keeps its stored deadline until the first player r
  assert.equal((await api(1,'spectate')).closesAt,previous)
  assert.equal((await api(0,'rejoin')).phase,'play')
  await api(0,'disconnect')
- wait(soloGraceMs)
+ wait(reconnectGraceMs)
  await api(1,'spectate',{},404)
 })
 test('Spectators and requests do not extend the reconnect deadline or create a result',async t=>{
@@ -1420,8 +1422,9 @@ test('Spectators and requests do not extend the reconnect deadline or create a r
  await api(0,'bot')
  const game=await api(0,'start')
  await api(2,'disconnect')
+ wait(4000)
  await api(0,'disconnect')
- const deadline=Date.now()+reconnectGraceMs
+ const deadline=Date.now()+5*60_000
  wait(12000)
  const watch=await api(1,'requestSeat',{tabId:crypto.randomUUID(),match:game.match,target:game.players[1].id})
  assert.equal(watch.closesAt,deadline)

@@ -81,7 +81,7 @@ function eventSounds(prev:View,v:View,event:Cue|undefined,fresh:Cue[],prompt:Vie
   const count=v.pending?.n??(prev.pending?.n??0)+fresh.filter(c=>c.kind==='nope').length
   return count%2?['nope']:['counter',...playSounds(prev,v)]
  }
- if(event?.kind==='shuffle')return ['shuffle']
+ if(event?.kind==='shuffle')return [event.k==='puptomic'?'puptomic':'shuffle']
  if(event?.kind==='move'){
   // A protected Exploding Puppy has exactly the same sound as any hidden draw.
   if(event.from==='pile'&&v.log.some(n=>n.seq>(prev.log[0]?.seq??0)&&n.key==='implode'))return ['implode']
@@ -97,7 +97,7 @@ function eventSounds(prev:View,v:View,event:Cue|undefined,fresh:Cue[],prompt:Vie
 export function soundChange(audio:GameAudio,prev:View|null,v:View){
  if(v.pausedAt!=null||document.hidden)return
  const continued=prev?.phase==='play'&&prev.match===v.match&&prev.pausedAt==null
- const fresh=continued?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq??0)).reverse()??[]:[]
+ const fresh=continued?v.cues?.filter(c=>c.kind!=='deck'&&c.seq>(prev.cues?.at(-1)?.seq??0)).reverse()??[]:[]
  const classic=audio.customSounds===false
  const prompt=v.prompt&&(continued||classic)&&(!continued||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
  const priority=fresh.find(c=>c.kind!=='play'&&c.kind!=='move')
@@ -143,7 +143,7 @@ export function soundChange(audio:GameAudio,prev:View|null,v:View){
  if(clips.length){
   const actor=event?.from==='pile'?event.to:event?.from??prev?.pending?.who
   const fast=v.botTier===3&&!mine&&!prompt&&v.players.some(p=>p.bot&&p.id===actor)&&
-   !clips.some(c=>['blast','implode','revive','zombie','defuse','twins','pair'].includes(c))
+   !clips.some(c=>['blast','implode','puptomic','revive','zombie','defuse','twins','pair'].includes(c))
   const notes=prompt?.kind==='danger'?[240,170,110]:event?cueSound(event):[523,784]
   audio.chime(mine&&event?[...notes,784]:notes,fast,{sounds:clips})
  }
@@ -204,7 +204,7 @@ export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>vo
  // Offline, blocked or very slow media must never hide a public play.
  const timer=window.setTimeout(start,450)
  node.addEventListener('cardpainted',start)
- if(node.querySelector('.cardMotion.playing'))start()
+ if(node.closest('.stillArt')||node.querySelector('.cardMotion.playing'))start()
  reduced.addEventListener('change',finish)
  document.addEventListener('visibilitychange',finish)
  return ()=>{
@@ -220,9 +220,11 @@ export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>vo
  }
 }
 
+const isFlight=(c:Cue)=>c.kind!=='deck'&&c.kind!=='shuffle'
+
 // The animation layer never takes focus, changes layout or gates an action.
 // Incoming transfers stay face down, including on the recipient's screen.
-export function Flights({r,paused}:{r:View;paused:boolean}){
+export function Flights({r,paused,movement,uiMotion}:{r:View;paused:boolean;movement:boolean;uiMotion:boolean}){
  const layer=useRef<HTMLDivElement>(null)
  const seen=useRef(r.cues?.at(-1)?.seq||0)
  useLayoutEffect(()=>{
@@ -239,7 +241,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
     reduced.removeEventListener?.('change',cancel)
     document.removeEventListener('visibilitychange',cancel)
    }
- },[r.turn,r.match,paused,r.botTier])
+ },[r.turn,r.match,paused,r.botTier,movement,uiMotion])
  useEffect(()=>{
    const root=layer.current
    if(!root)return
@@ -253,7 +255,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
    if(paused||document.hidden||root.closest('[data-dragging]')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
    const board=root.parentElement!
    const point=(id:string)=>spot(board,id===r.me?'hand':id)
-   if(r.botTier!==3&&fresh.some(c=>c.kind==='save')){
+   if(uiMotion&&r.botTier!==3&&fresh.some(c=>c.kind==='save')){
     // A placement or revival dialog often covers the pile on the very
     // same frame as a save. Play one burst on the visible surface.
     const surface=board.querySelector('dialog[open] .decision')??board.querySelector('[data-spot="discard"]')
@@ -266,8 +268,9 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
      ],{duration:520,delay:100+i*75,easing:'ease-out'})
     })
    }
+   if(!movement)return
    const landing=board.querySelector<HTMLElement>('[data-landing]')?.dataset.landing
-   const moves=fresh.slice(r.botTier===3?-1:-4).filter(c=>String(c.seq)!==landing).map(c=>{
+   const moves=fresh.filter(isFlight).slice(r.botTier===3?-1:-4).filter(c=>String(c.seq)!==landing).map(c=>{
      const a=point(c.from),b=point(c.to)
      const card=root.querySelector<HTMLElement>('[data-event="'+c.seq+'"]')
      return {card,a,b}
@@ -283,8 +286,8 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
        {opacity:0,transform:pose(b[0],b[1],16*tilt,.58)}
      ],{duration:r.botTier===3?120:300,delay:i*75,easing:'cubic-bezier(.2,.7,.3,1)'})
    })
- },[r,paused])
- return <div className="flights" ref={layer} aria-hidden="true">{r.cues?.map(c=>
+ },[r,paused,movement,uiMotion])
+ return <div className="flights" ref={layer} aria-hidden="true">{movement&&r.cues?.filter(isFlight).map(c=>
   <div className="flyingCard" data-event={c.seq} key={c.seq}>{c.k?<Face k={c.k} revive={zombieFaces(r)}/>:<Back/>}</div>)}</div>
 }
 export function Chain({r,open}:{r:View;open?:()=>void}){

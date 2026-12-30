@@ -173,7 +173,7 @@ test('Private solo backup survives a restart, replaces the reader and moves only
   assert(!JSON.stringify([spectator,await call(alice,'saved')]).includes(hostKey))
   await call(alice,'disconnect',{code,leaseEpoch})
   const room=await inspect(code)
-  assert.equal(room.row.expires_at-room.row.touched,120000)
+  assert.equal(room.row.expires_at-room.row.touched,300000)
   await mf.dispose()
   mf=start(dir)
   const ws=await socket(code)
@@ -248,7 +248,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.deepEqual(play.extraPuppies,selection.extraPuppies)
   await call(alice,'extraPuppies',{...key,step:play.step,v:'off'},400)
   const active=await inspect(code)
-  assert.equal(active.alarm-active.row.touched,30000)
+  assert.equal(active.alarm-active.row.touched,300000)
   assert.equal(active.alarm,active.row.expires_at)
   await socket(code,'https://not-allowed.example',403)
   for(const headers of [{},{Origin:'null'}]){
