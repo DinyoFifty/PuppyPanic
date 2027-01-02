@@ -298,8 +298,8 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(claiming){
     // An invite or display name never identifies a seat. Authenticate before
     // touching clocks or grace, and repeat these checks on every CAS retry.
-    // A protocol 1 rollback can preserve the original guest and lease but
-    // omit the new field. Only re-enroll that exact surviving lease.
+    // A protocol 1 rollback can drop resumeToken. Until the room ends,
+    // a claim using the lost token must match the surviving lease epoch.
     const matches=peer?.resumeToken?c.resumeToken===peer.resumeToken:
      r.phase==='end'||peer&&c.resumeEpoch===peer.epoch
     if(c.resumeToken&&(!member||!matches))
@@ -412,8 +412,6 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const pending=r.queue[0]
    const autoPass=owner&&pending?.auto?.[owner.id]
    const inTime=c.action==='choose'&&pending?.until&&now<Math.min(pending.until,autoPass??Infinity)
-   // A confirmed NOW card gets the gap before the next bot move, even
-   // if the bot became due in transit. apply validates the exact held card.
    // New deals are compared with the original supply at serialization.
    // For older saves the last valid snapshot is the only known baseline.
    const expected=before==='play'&&!r.supply?inventory(r):undefined
@@ -421,6 +419,8 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // to decide for the team. Return the new snapshot before accepting a move.
    const staleMove=controllerChanged&&(decision||preview)&&deciding()===member?.id&&
     !(c.action==='choose'&&['block','watch','claim'].includes(r.queue[0]?.type))
+   // Requests to queue a NOW card skip tick() so apply() can check the
+   // held card before a bot that became due in transit gets to move.
    const advanced=staleMove||!controllerChanged&&(c.action==='view'||decision)&&!waking&&!inTime&&tick(r,now,trace)
    if(trace&&!advanced&&trace.advance){
     trace.advance=''

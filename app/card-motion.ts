@@ -1,7 +1,7 @@
 import {spells} from '../game/model.ts'
 import {extendedClip,loopStarts,passes} from './clip-loop.ts'
 
-// Imported only for eligible prints. Vite emits URLs here, not in Home or the table.
+// Keep video URLs in this lazy module so static tables can skip them.
 const films=import.meta.env?import.meta.glob<string>('./motion/*.mp4',{eager:true,import:'default',query:'?url'}):{}
 const compact=import.meta.env?import.meta.glob<string>('./compact/*.mp4',{eager:true,import:'default',query:'?url'}):{}
 
@@ -38,14 +38,12 @@ let autoplayBlocked=false
 const starts=new Map<string,string>()
 let warming=false
 
-// A small, identical set for every match. These are the actual opening
-// frames, so a new discard or blind duel needn't wait for the network.
+// Load the same opening frames for everyone so preview requests reveal no private cards.
 export function warmStarts(){
  if(warming||starts.size||blocked())return
  warming=true
  void import('./motion-starts.json').then(data=>{
-  // Cache the same bytes for everyone. Only decode an opening if a print
-  // actually needs it, rather than starting 55 animated images at rejoin.
+  // Decode on demand to avoid starting every animated preview on rejoin.
   for(const [file,src] of Object.entries(data.default))starts.set(file,src)
   if(!blocked())for(const p of inView)if(players.has(p)&&!p.node.querySelector('.playing'))opening(p)
  })
@@ -70,8 +68,8 @@ function opening(p:Print){
  const key=p.settled?p.file+'#loop':p.file
  const src=starts.get(key)
  if(!src||p.lead)return
- // The compact opening is only 110px wide. A cached hand or enlarged
- // print should stay at full resolution while its video decodes.
+ // Keep a loaded print visible while its video decodes. The smaller
+ // preview would briefly blur the card, especially when enlarged.
  const print=p.node.querySelector('picture img')
  if(print instanceof HTMLImageElement&&print.complete&&print.naturalWidth&&
     p.node.closest('.face,.back')&&!p.node.closest('.flyingCard'))return
@@ -182,8 +180,7 @@ function checkSheet(){
  const panel=document.querySelector<HTMLElement>('dialog.shade[open]:not([data-table-sheet]) > .modal.paper')
  setPaper(panel&&!panel.querySelector('.decision')?panel:undefined)
 }
-// Keep at most one recently scrolled hand, with room for the visible
-// table. A large hand or history always gets every visible player.
+// Reserve decoder capacity for visible cards before keeping paused videos.
 export function parkedLimit(visible:number){
  return Math.max(0,Math.min(16,24-visible))
 }
@@ -291,9 +288,8 @@ export function whenPainted(video:HTMLVideoElement,minimum:number,valid:()=>bool
   requestAnimationFrame(check)
  }
 }
-// Chromium treats concurrent video surfaces as a conference, pacing even
-// unrelated transforms at the clips' 30 Hz. Present decoded frames on a
-// separate layer only in that case. Keep native playback as the fallback.
+// The video still drives playback when a canvas draws the frames.
+// Compare table frame times with several clips before dropping the canvas.
 const chromium=typeof navigator!=='undefined'&&/Chrom(?:e|ium)\//.test(navigator.userAgent)
 const surfaces=new WeakMap<HTMLVideoElement,()=>void>()
 function present(video:HTMLVideoElement){
@@ -606,8 +602,8 @@ export function holdDiscard(slot:DiscardSlot,file:string,attach:Attach,dispose:(
 export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
  const path=motionPath(file),url=path&&films[path]
  if(!url||!reduced||!window.IntersectionObserver)return
- // Deal copies fade away in 120–300 ms. Use the opening only, since the
- // last few invisible flight nodes can stay mounted between turns.
+ // Flying cards can stay mounted between turns. Use just the opening
+ // frame so invisible copies don't keep a video decoder busy.
  if(node.closest('.flyingCard')){
   const p={node,url,file,visible:false,urgent:false}
   if(!blocked())opening(p)

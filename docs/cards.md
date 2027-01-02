@@ -159,11 +159,16 @@ Fully covered prints behind opaque paper dialogs pause the same way as
 offscreen prints. Translucent decisions and reaction trays do not hide them.
 The lobby glow, setup stars and waiting text rest together between passes.
 
-Chromium can pace the entire page at 30 Hz when several videos are visible.
-During concurrent playback, a canvas presents each new decoded frame at
-the displayed pixel size, up to the original resolution. It moves with the
-card and preserves the native video clock. A failed draw or lost context
-restores native presentation. WebKit uses native video throughout.
+When a clip starts or recovers in Chromium, the renderer checks how many
+video players are mounted, including paused ones. With multiple players
+and frame callbacks available, it tries to draw that clip on a canvas.
+The video still controls playback. The canvas moves with the card and
+matches its displayed pixel size up to the source resolution. If drawing
+fails or the canvas loses its context, the renderer shows the native video.
+
+To evaluate whether the canvas is still needed, compare table frame times
+with and without it while dragging a card past several animated cards.
+Use the same hand, browser and display settings for both runs.
 
 For a new public discard, the previous face keeps playing while the
 incoming movie decodes. Once the movie advances, the actual card moves

@@ -1,8 +1,5 @@
-// Our silent, single-chunk H.264 exports have an index before the video bytes.
-// Repeat only the sample tables. Each logical chunk points to the same
-// compressed bytes, so the media clock runs continuously across 16 passes.
-// Accept only the exact fast-start layout we export. A different encoding
-// falls back to the original file and the browser's regular loop.
+// Repeat the sample tables so each pass reuses the same compressed bytes.
+// Fall back to native looping for files outside our single-chunk H.264 layout.
 export const passes=16
 // Seconds to the independently decodable frame after a one-time entrance.
 // The same marks drive the index, the replacement player and scroll resumes.
@@ -84,7 +81,7 @@ export async function extendedClip(source:Blob,entrance=0):Promise<Blob>{
   }
   for(const [pos,prefix,width,skip] of tables){
    if(pos===stsz&&intro){
-    // First chunk has all samples, chunks 2..16 have only the loop.
+    // Only the first chunk includes the entrance.
     append(stsc+28)
     out.setUint32(offset-28,40)
     out.setUint32(offset-16,2)

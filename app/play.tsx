@@ -1002,8 +1002,8 @@ function BlindHand({r,send,busy}:Props){
     <div key={i}><Back/></div>)}</div>:<small>You have no cards left.</small>}
  </section>
 }
-// Start a fresh reading interval on arrival, even if the poll was slow.
-// Key each notice by log sequence so taps and newer placements cannot reset it.
+// A live notice gets a fresh interval on arrival. Polls keep its timer
+// unless the key changes, as when resuming shifts the deadline.
 function Reveal({note,now,revive}:{note:Note;now:number;revive:boolean}){
  const [visible,setVisible]=useState(()=>(note.revealUntil??0)>now)
  useEffect(()=>{
@@ -1020,14 +1020,12 @@ function Reveal({note,now,revive}:{note:Note;now:number;revive:boolean}){
  </div>
 }
 export const Reveals=memo(function Reveals({r}:{r:View}){
- // Coalesce public notices only. Private placement information always
- // receives its full reading interval, including multiple simultaneous saves.
  const seq=r.log[0]?.seq??0
  const [previous,remember]=useState({turn:r.turn,seq,cutoff:0})
  const cutoff=previous.turn===r.turn?previous.cutoff:previous.seq
  if(previous.turn!==r.turn||previous.seq!==seq)remember({turn:r.turn,seq,cutoff})
- // Retain private placements for their full reading interval. A public
- // toast from the previous turn is never replayed on a later snapshot.
+ // Apply the turn cutoff only to public notices. Private placements
+ // can stay visible across a turn change.
  const notices=r.log.filter((note,i)=>{
    if(!note.revealUntil)return false
    if(note.placement)return true
@@ -1036,8 +1034,8 @@ export const Reveals=memo(function Reveals({r}:{r:View}){
    return !(prior?.placement&&prior.key===note.key&&prior.revealUntil===note.revealUntil)
  })
  const placements=notices.filter(n=>n.placement).slice(0,2)
- // Expired private entries still exist in the log. Limit the rendered
- // notices in CSS so an expired entry cannot take a live notice's slot.
+ // CSS shows only the first two notices. Put placements first so they
+ // take priority until they expire and return null.
  const publicNotes=notices.filter(n=>!n.placement).slice(0,r.botTier===3?1:2)
  return <div className="reveals" role="status" aria-live="polite">
   {[...placements,...publicNotes].map(note=>
@@ -1271,8 +1269,8 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  // on that exact table step and the original slot numbers.
  const pinned=selected.single?r.hand.findIndex(c=>c.id===selected.single):-1
  const picked=selected.single?(pinned>=0?[pinned]:[]):selected.step===r.step&&!r.prompt&&selected.slots.every(i=>r.hand[i])?selected.slots:[]
- // The twin always participates. Derive it from the current hand so a
- // steal while this card is selected never leaves a stale second slot.
+ // Derive the Barking Puppies pair from the live hand so a steal
+ // cannot leave the second card selected at a stale index.
  const sel=picked.length===1&&r.hand[picked[0]]?.k==='bark'
    ?r.hand.flatMap((c,i)=>c.k==='bark'?[i]:[]):picked
  const partners=sel.length?matches(r,sel):[]

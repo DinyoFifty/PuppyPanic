@@ -861,7 +861,7 @@ export function CardSet({match='',viewer,revive=true,futureArt,active=false,moti
  const [ready,setReady]=useState(false)
  useEffect(()=>{
   if(active&&motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
-   void import('./card-motion').then(m=>m.warmStarts()).catch(()=>{/* Prints remain available offline. */})
+   void import('./card-motion').then(m=>m.warmStarts()).catch(()=>{/* Preview warm-up is optional. */})
  },[active,motion])
  useEffect(()=>{
   if(!active||!sheet)return
@@ -903,7 +903,7 @@ const CardImage=memo(function CardImage({file,back}:{file:string;back?:BackKind}
   let mounted=true,stop:(()=>void)|undefined
   void import('./card-motion').then(({watchPrint})=>{
    if(mounted)stop=watchPrint(node,file,slot)
-  }).catch(()=>{/* Static prints also work offline or after a new deployment. */})
+  }).catch(()=>{/* Keep the static print if the animation module fails to load. */})
   return ()=>{mounted=false;stop?.()}
  },[file,motion,extra,discard])
  const [attempt,setAttempt]=useState(0)

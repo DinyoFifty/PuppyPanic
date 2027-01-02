@@ -101,8 +101,8 @@ export function record(store:Store,env:TelemetryEnv,r:Report,build:string,now=Da
  })
 }
 
-// Reserve durably before the POST. If a response is lost, require manual
-// reconciliation. Never retry an ambiguous create, reopen, edit or close.
+// A lost response can hide a successful issue creation. Persist the attempt
+// before posting and reconcile uncertain results manually to avoid duplicates.
 export async function deliver(store:Store,env:TelemetryEnv,r:Report,build:string,
  send:Sender=fetch,now=Date.now){
  const key='issue:'+fingerprint(r)
@@ -113,7 +113,7 @@ export async function deliver(store:Store,env:TelemetryEnv,r:Report,build:string
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),6000)
  let state:Delivery='uncertain'
  try{
-  // workerd supports manual and follow. Never follow a redirect with the token.
+  // Never forward the GitHub token to a redirect target.
   const response=await send(github,{method:'POST',redirect:'manual',signal:ctl.signal,headers:{
    Authorization:'Bearer '+env.TELEMETRY_GITHUB_TOKEN,Accept:'application/vnd.github+json',
    'Content-Type':'application/json','User-Agent':'PuppyPanic-telemetry'

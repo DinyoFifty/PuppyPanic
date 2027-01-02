@@ -173,7 +173,8 @@ export class GameRoom extends DurableObject<Env>{
   }
   ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'))
  }
- // Serialize the HTTP, socket and alarm paths, including the directory ack.
+ // Queue room commands and alarms through the directory sync. WebSocket
+ // frame counts and reader bindings are updated outside this queue.
  private serial<T>(work:()=>Promise<T>){
   const result=this.tail.then(work)
   this.tail=result.then(()=>{},()=>{})

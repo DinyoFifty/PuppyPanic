@@ -237,7 +237,7 @@ test('Every loop repeats its timeline without copying the video payload',async()
 })
 
 test('Retained prints and the laser Reverse Attack match their clips and opening previews',()=>{
- // Flip 4 and Take Over retain their 527741d fingerprints. Reverse Attack uses the new laser print.
+ // Flip 4 and Take Over retain their 527741d fingerprints.
  const original={
   flip4:'b825266e4e8e9d78eb9c60149deb3d443b1a8917186195e6977e21c374181728',
   reverse2:'e700c77aa29f9d8bac5ba5aea4942ef14747d93d59b11676af8464a3f4a145bc',

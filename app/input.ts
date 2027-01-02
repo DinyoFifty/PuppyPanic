@@ -58,16 +58,13 @@ export function guardClicks(){
   // switch under the same fingertip. Keep guarding the original switch.
   const scroll=button.matches?.('.rules .switch')?e.pageY-e.clientY+(button.closest('.extraList')?.scrollTop??0):undefined
   const scrolled=scroll!==undefined&&lastScroll!==undefined&&Math.abs(scroll-lastScroll)>=12
-  // A completed speed step can immediately be followed by another one.
-  // Its separate in-flight lock and displayed tier reject duplicate writes.
-  // A bot X can slide into the previous bot's slot. Keep the guard when
-  // that slot instead becomes a human's X, Start, or another action.
+  // After a bot is removed, the next bot's button can land under
+  // the same finger. Allow repeated removals across rows.
   const bot=button.dataset?.botAction
   const repeatBot=(bot==='add'||bot==='remove')&&bot===last?.dataset?.botAction
-  // Allow deliberate repeats of the same local control, never of a
-  // different control that moved under the finger between taps.
   const local=button.dataset?.repeat!==undefined||button.dataset?.confirmRemove==='true'
   const intentionalRepeat=repeatBot||button===last&&(scroll!==undefined?!scrolled:local)
+  // The speed queue handles rapid taps while a step is in flight.
   if(!intentionalRepeat&&(button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
    // A continuous run of X taps must pause before it can kick a human.
    if(sameSpot&&last?.dataset?.botAction==='remove')at=now

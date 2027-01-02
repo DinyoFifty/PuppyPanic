@@ -45,7 +45,7 @@ test('A nickname bookmark prefills a new tab without adopting a seat or overwrit
  browser()
  const old=sample()
  rememberProfile(old)
- browser() // Safari isolates new private tabs, including both stores.
+ browser() // Simulate a private tab with both stores empty.
  const fresh=loadProfile().profile
  const hash='#nickname='+encodeURIComponent('  Maple   🐾  ')+'&playerId='+old.playerId
  assert.equal(nicknameDraft(fresh.nickname,hash),'Maple 🐾')

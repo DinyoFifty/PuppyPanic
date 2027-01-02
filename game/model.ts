@@ -35,7 +35,7 @@ export function lobbyBot(players:Pick<Player,'name'|'dog'>[],pick:<T>(items:T[])
  return {name:preview.name&&names.includes(preview.name)?preview.name:pick(names),
   dog:preview.dog!==undefined&&dogs.includes(preview.dog)?preview.dog:pick(dogs)}
 }
-// Build policy shared by the server and setup. A saved pick cannot enable Twins.
+// Saved settings cannot enable Twins in a build that disables it.
 export const twinsEnabled=true
 export const deckVersion=twinsEnabled?17:12
 // Saved deals use their original copy counts in both the guide and card requests.
@@ -63,7 +63,7 @@ export const extraCards={
 }
 export type ExtraId=keyof typeof extraCards
 export const extraIds=Object.keys(extraCards) as ExtraId[]
-// Old presets with no exclusions still select just the original seven extras.
+// An empty exclusion list alone must not add Puptomic Bomb or Curse.
 export type ExtraChoice=ExtraId|'puptomic'|'curse'
 export type ExtraPuppies={enabled:boolean;excluded:ExtraId[];puptomic?:boolean;savedCurse?:boolean}
 export function validExtras(value:ExtraPuppies|undefined){
@@ -274,7 +274,7 @@ export function explain(k:Key,revive:boolean,version:number=deckVersion){
  return !revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
 }
 type ExtraRoom=Pick<SeatedTable,'curse'|'extraPuppies'|'players'>
-// A saved standalone Curse is a Curse-only selection, not permission to add seven cards.
+// Preserve a standalone Curse from older saves without adding other extras.
 export function lobbyExtras(r:ExtraRoom):ExtraPuppies{
  if(r.curse&&!r.extraPuppies?.enabled)return {enabled:true,excluded:[...extraIds]}
  return r.extraPuppies??{enabled:false,excluded:[]}

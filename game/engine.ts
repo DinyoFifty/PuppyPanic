@@ -2021,7 +2021,7 @@ function teamPreviewUntil(r:Room,p:Seat){
 function botReady(r:Room,p:Seat,now:number,kind:'move'|'response',humanResponding=false){
  if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false
  if(kind==='move'&&now<(teamPreviewUntil(r,p)??0))return false
- // A queued NOW play can interrupt at any speed. Only a live human response needs the normal delay.
+ // Use normal response timing while a human can still react. Holding a NOW card alone doesn't slow bots.
  const pace=humanResponding?botPaces[0]:botPace(r)
  return botAge(r,p,now)>=pace[kind]
 }
@@ -2039,8 +2039,8 @@ function recordMove(r:Room,now:number){
  r.step++
  if(r.teams?.some(t=>t.id===r.active))r.teamTurnAt??=now
 }
-// Progress is clocked by room polls. A compare-and-swap in the storage layer
-// allows only one client to advance a bot or time out the same decision.
+// View and decision requests can race to advance the same bot or timeout.
+// The storage version check lets only one update commit for a given snapshot.
 export function tick(r:Room,now:number,trace?:RoomTrace){
  checkRoomEnabled(r)
  if(r.phase!=='play'||r.pausedAt!=null)return false

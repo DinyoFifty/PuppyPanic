@@ -377,11 +377,11 @@ section.lobby .paper{min-width:0;padding:27px 26px 31px;border-radius:25px}
 .duelBacks{display:flex;justify-content:center;gap:6%;margin:12px 0 18px}
 .duelBacks figure{margin:0;min-width:0;width:min(36%,112px);font-weight:900;text-align:center}
 .duelBacks figcaption{margin-top:8px;color:var(--ink);line-height:1.2}
-/* The print includes its own title, icon and border. Reserve its size before decode. */
+/* Reserve the card's aspect ratio before the artwork loads. */
 .cardArt{display:block;position:relative;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
 .cardArt>picture,.backArt>picture{display:contents}
-/* One vector title per face. Keep it above the still, preview and video.
-   Inline the whole strip so showing a particular title never triggers a fetch. */
+/* Keep title overlays above stills, previews and videos. Inline the whole
+   strip so a title request cannot identify a private card. */
 .cardArt[data-print-title]::after{
  content:"";position:absolute;pointer-events:none;z-index:1;
  left:22.4%;top:6%;width:66%;height:10%;
@@ -928,7 +928,6 @@ button:disabled[data-order-lock]{opacity:1;-webkit-text-fill-color:currentColor}
 .ownEffects>span{background:#0b283e;color:var(--cream);border:1px solid #79dfd377}
 .option small{margin-left:auto;font-size:.8rem}
 
-/* Post-game summaries and opt-in card feedback. */
 /* Keep the tabs at the same height when the active report gets shorter. */
 .modal:has(>.roundReview){height:48rem}
 .roundReview,.reviewPane:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
@@ -1378,7 +1377,6 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry .picker{margin-block:4px}
  .entry .big{margin-top:9px}
 }
-/* Phone landscape uses two columns for the controls. */
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
  main.home:has(.landing){height:100dvh;min-height:0;padding-bottom:var(--safe-bottom)}
  main.home .nav{flex:none;padding-block:6px}

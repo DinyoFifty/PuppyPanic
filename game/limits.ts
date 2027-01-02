@@ -1,10 +1,10 @@
 import type {GameDatabase} from './database.ts'
-// Count the same subject across rooms and isolates. Only use Cloudflare's
-// source address, never a client-provided forwarding chain.
 export async function digest(key:string){
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')
 }
+// Use the shared directory database so limits span rooms. Take the IP
+// from Cloudflare's CF-Connecting-IP header, never a client forwarding chain.
 export async function permitted(db:GameDatabase,action:string,guest:string|undefined,ip:string|null,now:number){
  const bucket=Math.floor(now/10000)
  const entry=['join','create','rejoin','requestSeat','pups','socket'].includes(action)

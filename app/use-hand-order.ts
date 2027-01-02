@@ -66,8 +66,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
   change(moveSlot(ids as string[],from,to))
   announce(label(r.hand[indices[from]].k,zombieFaces(r))+' moved to position '+(to+1)+' of '+ids.length+'.')
  }
- // Polls and other players' turns can update the table mid-drag. Only a
- // change to the visible hand itself or a private decision cancels a drag.
+ // Keep the drag callbacks current without rebinding listeners on every poll.
  const fast=r.botTier===3
  const latest=useRef({move,motion})
  useLayoutEffect(()=>{latest.current={move,motion:motion&&!fast}})
@@ -78,8 +77,6 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
   gesture.current=drag
   return ()=>{gesture.current=undefined;drag.dispose()}
  },[visible,effect])
- // Read the entire layout before writing any transforms. A bot-only
- // snapshot has the same ID list and does no geometry work here.
  const positions=useRef(new Map<string,{x:number;y:number}>())
  const signature=ids.join(',')
  // A teammate can move the same cards during a drag. Cancel the captured
@@ -94,6 +91,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   if(reduce.matches)return
   const cards=Array.from(root.querySelectorAll<HTMLElement>('[data-card-id]'))
+  // Measure every card before applying transforms to avoid repeated layout.
   const moves=cards.map(card=>{
    const id=card.dataset.cardId!,x=card.offsetLeft,y=card.offsetTop
    positions.current.set(id,{x,y})

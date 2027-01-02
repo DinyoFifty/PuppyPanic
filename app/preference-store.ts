@@ -10,7 +10,7 @@ export const animationKeys=(prefix:string)=>({
 })
 export const visitorAnimations=animationKeys('visitor')
 export function readAnimations(keys:ReturnType<typeof animationKeys>):AnimationChoices{
- // The former Card Animation switch seeds both choices until each is saved.
+ // Only artwork and movement inherit the legacy card animation setting.
  const legacy=read(keys.cards)==='1'
  const choice=(key:string)=>{
   const value=read(key)
