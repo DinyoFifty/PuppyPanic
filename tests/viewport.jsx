@@ -22,11 +22,13 @@ const stats={wins:32,games:80,saves:120,tricks:3500,draws:800,deaths:48}
 let release
 window.renderFixture=screen=>{
  release?.()
- const phase=screen==='lobby'?'lobby':['board','longHand','stealCharm','target','single','preview'].includes(screen)?'play':'home'
+ const phase=screen==='lobby'?'lobby':['board','longHand','stealCharm','charmRisk','recover','target','single','preview'].includes(screen)?'play':'home'
  const r={...table,phase}
- if(screen==='stealCharm'){
+ if(screen==='stealCharm'||screen==='charmRisk'){
   r.players=players.map(p=>p.id===r.me?{...p,charm:'disguiseCharm'}:p)
-  r.hand=hand.map(c=>c.k==='dog5'?{...c,k:'dog4'}:c)
+  r.combos=screen==='charmRisk'
+  r.hand=r.combos?['boom','streak','skip','defuse'].map((k,i)=>({k,id:'risk'+i})):
+   hand.map(c=>c.k==='dog5'?{...c,k:'dog4'}:c)
   r.legal=r.hand.map(c=>['favor','skip','see','attack'].includes(c.k))
  }
  if(screen==='longHand'){
@@ -34,6 +36,8 @@ window.renderFixture=screen=>{
   r.legal=r.hand.map(()=>true)
  }
  if(screen==='preview')r.active='p1'
+ if(screen==='recover')r.prompt={kind:'recover',title:'Archaeology',desc:'Choose two cards.',select:2,
+  options:['Favor','Skip','Attack','Nope','Mark'].map(label=>({label,card:label.toLowerCase(),v:label.toLowerCase(),quantity:label==='Skip'?2:1}))}
  if(screen==='target'||screen==='single')r.prompt={kind:'target',title:'Choose a player',desc:'Choose a rival.',
   options:players.slice(1,screen==='single'?2:10).map(p=>({v:p.id,label:p.name,dog:p.dog}))}
  const props={r,show:noop,readRoom:()=>r,busy:false,send:async action=>{window.lastChoice=action;return true}}

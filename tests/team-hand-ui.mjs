@@ -293,3 +293,129 @@ test('A drag leans with movement, commits immediately, then lands only in the ex
   drag.dispose()
  }
 })
+
+test('Edge auto-scroll respects sticky HUD, reaction tray, visualViewport, and inner scroller padding',t=>{
+ const harness=dragHarness(t)
+ const {Tile,win,render}=harness
+ let tableScrolled=0
+ const nav={getBoundingClientRect:()=>({height:123,bottom:123})}
+ const tray={height:120,top:620}
+ const trayEl={getBoundingClientRect:()=>tray}
+ let rackRect={left:0,top:-120,width:360,height:1000,bottom:880}
+ const viewport=Object.assign(new EventTarget(),{offsetTop:10,height:740})
+ win.visualViewport=viewport
+ const oldComputed=Object.getOwnPropertyDescriptor(globalThis,'getComputedStyle')
+ t.after(()=>{if(oldComputed)Object.defineProperty(globalThis,'getComputedStyle',oldComputed);else delete globalThis.getComputedStyle})
+ globalThis.getComputedStyle=()=>({overflowY:'auto',paddingBottom:'180px'})
+ const table=Object.assign(new Tile(),{
+  scrollBy:(_,y)=>{
+   // Simulate the inner scroller moving the rack up/down.
+   rackRect={...rackRect,top:rackRect.top-y,bottom:rackRect.bottom-y}
+   tableScrolled+=y
+  },
+  getBoundingClientRect:()=>({top:0,bottom:960,height:960}),
+  querySelector:q=>q==='.nav'?nav:q===':scope > .reactionTray'?trayEl:null
+ })
+ const rack=new Tile(),other=new Tile()
+ other.offsetLeft=100
+ rack.closest=q=>q==='.inhand'?rack:q==='main'?table:null
+ rack.getBoundingClientRect=()=>rackRect
+ rack.querySelectorAll=()=>[rack,other]
+ const drag=bindHandDrag(rack,()=>assert.fail('Canceled drag committed'),()=>{},()=>{})
+ const move=y=>win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerId:1,buttons:1,clientX:50,clientY:y}))
+ try{
+  // Start dragging below the HUD and move just beneath it (y=150 > old edge=64).
+  rack.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'mouse',button:0,pointerId:1,isPrimary:true,clientX:50,clientY:220}))
+  move(150)
+  render(16)
+  assert(tableScrolled<0,'expected auto-scroll up beneath a 123px sticky HUD')
+  // Once the rack clears the HUD (top>=123), auto-scroll stops.
+  rackRect={...rackRect,top:123,bottom:1123}
+  const settledUp=tableScrolled
+  render(16)
+  assert.equal(tableScrolled,settledUp,'expected auto-scroll up to stop once rack clears the HUD')
+  // Move just above the docked reaction tray (tray.top=620, so y=590 < old innerHeight-64=780).
+  move(590)
+  render(16)
+  assert(tableScrolled>settledUp,'expected auto-scroll down above a sticky reaction tray')
+  // Hide tray so Safari inner padding (960-180=780) and visualViewport (10+740=750) govern bottom.
+  tray.height=0
+  const beforeViewportEdge=tableScrolled
+  move(710)
+  render(16)
+  assert(tableScrolled>beforeViewportEdge,'expected auto-scroll down above visualViewport bottom')
+  // Shrink visualViewport without firing window.resize; the listener must reschedule.
+  rackRect={...rackRect,top:-300,bottom:700}
+  const beforeViewport=tableScrolled
+  render(16)
+  assert.equal(tableScrolled,beforeViewport)
+  viewport.height=640
+  viewport.dispatchEvent(new Event('resize'))
+  render(16)
+  assert(tableScrolled>beforeViewport,'expected visualViewport resize to trigger auto-scroll')
+  // When visualViewport expands past innerEnd (960-180=780), Safari bottom padding still bounds scrolling.
+  viewport.height=900
+  rackRect={...rackRect,top:-200,bottom:810}
+  const beforeInnerEnd=tableScrolled
+  move(740)
+  render(16)
+  assert(tableScrolled>beforeInnerEnd,'expected auto-scroll down above inner scroller bottom padding')
+ }finally{drag.dispose()}
+})
+
+test('Short viewports keep neutral auto-scroll zone without conflicting edges',t=>{
+ const harness=dragHarness(t)
+ const {Tile,win,render}=harness
+ globalThis.innerHeight=100
+ const rack=new Tile(),other=new Tile()
+ other.offsetLeft=100
+ rack.getBoundingClientRect=()=>({left:0,top:-100,width:360,height:600,bottom:500})
+ rack.querySelectorAll=()=>[rack,other]
+ const drag=bindHandDrag(rack,()=>assert.fail('Canceled drag committed'),()=>{},()=>{})
+ const move=y=>win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerId:1,buttons:1,clientX:50,clientY:y}))
+ try{
+  rack.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'mouse',button:0,pointerId:1,isPrimary:true,clientX:50,clientY:40}))
+  // Lift at midpoint (y=50) where fixed edge=64 overlaps (100-64=36 < 64).
+  move(50)
+  render(16)
+  assert.equal(harness.scrolled,0,'expected midpoint of short viewport not to auto-scroll')
+  // Inside capped top edge (100/3 = 33.3px), auto-scroll still activates.
+  move(20)
+  render(16)
+  assert(harness.scrolled<0,'expected capped top edge to auto-scroll up')
+ }finally{drag.dispose()}
+})
+
+test('Secondary mouse button release does not drop an active primary drag',t=>{
+ const {Tile,win}=dragHarness(t)
+ const rack=new Tile(),other=new Tile(),moves=[]
+ other.offsetLeft=100
+ rack.querySelectorAll=()=>[rack,other]
+ const drag=bindHandDrag(rack,(...move)=>moves.push(move),()=>{},()=>{})
+ const pointer=(target,name,props)=>target.dispatchEvent(Object.assign(new Event(name),
+  {pointerType:'mouse',pointerId:1,isPrimary:true,button:0,buttons:1,clientX:50,clientY:110,...props}))
+ try{
+  pointer(rack,'pointerdown')
+  pointer(win,'pointermove',{clientX:140})
+  assert(rack.classes.has('handFloat'))
+  // Releasing right or middle button while left button stays held must keep dragging.
+  pointer(win,'pointerup',{button:2,buttons:1,clientX:140})
+  assert(rack.classes.has('handFloat'),'secondary pointerup must not end active drag')
+  assert.deepEqual(moves,[])
+  // Releasing the primary button commits normally.
+  pointer(win,'pointerup',{button:0,buttons:0,clientX:140})
+  assert(!rack.classes.has('handFloat'))
+  assert.deepEqual(moves,[[0,1]])
+  // A mouse chord normally sends a move when the primary button releases.
+  // If only the final right-button release arrives, still release the card.
+  for(const moved of [false,true]){
+   pointer(rack,'pointerdown')
+   pointer(win,'pointermove',{clientX:140,buttons:3})
+   assert(rack.classes.has('handFloat'))
+   if(moved)pointer(win,'pointermove',{clientX:140,buttons:2})
+   pointer(win,'pointerup',{button:2,buttons:0,clientX:140})
+   assert(!rack.classes.has('handFloat'),'no buttons held after releasing the last button')
+   assert.deepEqual(moves,[[0,1]])
+  }
+ }finally{drag.dispose()}
+})

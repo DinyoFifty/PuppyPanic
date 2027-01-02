@@ -850,7 +850,7 @@ test('A clipped card glides to its own row, settles once and yields to touch',as
  let frame
  window.requestAnimationFrame=fn=>{frame=fn;return 1}
  window.cancelAnimationFrame=()=>{frame=undefined}
- window.visualViewport={height:635,offsetTop:0}
+ window.visualViewport=Object.assign(new EventTarget(),{height:635,offsetTop:0})
  const reduced=Object.assign(new EventTarget(),{matches:false})
  window.matchMedia=()=>reduced
  globalThis.getComputedStyle=()=>({overflowY:'visible'})
@@ -887,6 +887,54 @@ test('A clipped card glides to its own row, settles once and yields to touch',as
  show()
  assert.equal(root.scrollTop,530)
  assert.equal(frame,undefined)
+})
+test('A new decision or viewport interrupts a selected row reveal without moving the board again',t=>{
+ env()
+ t.after(()=>{delete globalThis.getComputedStyle})
+ let frame,dialog=null,tray=null
+ window.requestAnimationFrame=fn=>{frame=fn;return 1}
+ window.cancelAnimationFrame=()=>{frame=undefined}
+ window.visualViewport=Object.assign(new EventTarget(),{height:635,offsetTop:0})
+ const reduced=Object.assign(new EventTarget(),{matches:false})
+ window.matchMedia=()=>reduced
+ const main={classList:{contains:()=>false},getBoundingClientRect:()=>({bottom:775}),
+  querySelector:selector=>selector==='dialog[open]'?dialog:selector===':scope > .reactionTray'?tray:null}
+ const panel={querySelector:()=>null,getBoundingClientRect:()=>({top:250,bottom:390})}
+ const rack={closest:()=>main,parentElement:{querySelector:()=>panel},getBoundingClientRect:()=>({top:400,bottom:800})}
+ // A single selection persists when another player's move calls for a response.
+ const card={offsetTop:180,offsetHeight:120,isConnected:true,classList:{contains:()=>true}}
+ const interrupts={
+  dialog(){dialog={}},
+  tray(){tray={getBoundingClientRect:()=>({top:550})}},
+  resize(){window.visualViewport.dispatchEvent(new Event('resize'))},
+  orientation(){window.dispatchEvent(new Event('orientationchange'))},
+  visibility(){document.dispatchEvent(new Event('visibilitychange'))},
+  reducedMotion(){
+   dialog={}
+   reduced.matches=true
+   reduced.dispatchEvent(new Event('change'))
+  }
+ }
+ for(const inner of [true,false]){
+  globalThis.getComputedStyle=()=>({overflowY:inner?'auto':'visible',paddingBottom:'140px'})
+  document.scrollingElement=inner?null:{}
+  const root=inner?main:document.scrollingElement
+  Object.assign(root,{scrollHeight:1400,clientHeight:inner?775:635})
+  for(const [cause,interrupt] of Object.entries(interrupts)){
+   root.scrollTop=250
+   dialog=tray=null
+   reduced.matches=false
+   revealHandPrompt(rack,800,card)
+   const start=performance.now()
+   frame(start+40)
+   const paused=root.scrollTop
+   assert.ok(paused>250&&paused<327)
+   interrupt()
+   frame?.(start+180)
+   assert.equal(root.scrollTop,paused,cause)
+   assert.equal(frame,undefined,cause)
+  }
+ }
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()

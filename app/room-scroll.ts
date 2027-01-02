@@ -234,11 +234,12 @@ export function revealHandPrompt(rack:HTMLElement,previousBottom:number,card?:HT
  const viewport=window.visualViewport
  const edge=viewport?.offsetTop??0
  const hud=main.querySelector('.nav')?.getBoundingClientRect().bottom??0
- const tray=main.querySelector(':scope > .reactionTray')?.getBoundingClientRect().top??Infinity
+ const reaction=()=>main.querySelector(':scope > .reactionTray')
+ const tray=reaction()
  // Safari extends the board under the toolbar with matching bottom padding.
  const end=inner?main.getBoundingClientRect().bottom-parseFloat(style.paddingBottom):Infinity
  const start=Math.max(edge,hud)+8
- const limit=Math.min(end,tray,edge+(viewport?.height??window.innerHeight))-12
+ const limit=Math.min(end,tray?.getBoundingClientRect().top??Infinity,edge+(viewport?.height??window.innerHeight))-12
  const {top,bottom}=panel.getBoundingClientRect()
  // When the hand and prompt cannot both fit, keep the controls reachable.
  const delta=Math.min(top-start,Math.max(shift,bottom-limit))
@@ -258,26 +259,34 @@ export function revealHandPrompt(rack:HTMLElement,previousBottom:number,card?:HT
   scroller.scrollBy({top:distance,behavior:'instant'})
   return
  }
- return settleHandRow(scroller,card,distance,room,reduced)
+ // A server decision can cover a still-selected card or change the available
+ // space without any local gesture. Discard the old target in either case.
+ const current=()=>card.isConnected&&card.classList.contains('chosen')&&
+  !main.querySelector('dialog[open]')&&reaction()===tray
+ return settleHandRow(scroller,current,distance,room,reduced)
 }
 
 // Move only the clipped part into view, then settle once. A new gesture
 // takes over immediately, including when the player starts a card drag.
-function settleHandRow(scroller:Element,card:HTMLElement,distance:number,room:number,reduced:MediaQueryList){
+function settleHandRow(scroller:Element,current:()=>boolean,distance:number,room:number,reduced:MediaQueryList){
  const from=scroller.scrollTop
  const bounce=Math.min(6,distance*.08,room-distance)
  const duration=Math.min(280,160+distance)
  const input=watchExtraInput()
  const stop=()=>input.abort()
+ const options={signal:input.signal,passive:true}
+ window.visualViewport?.addEventListener('resize',stop,options)
+ window.addEventListener('orientationchange',stop,options)
+ document.addEventListener('visibilitychange',stop,options)
  let frame:number
  input.signal.addEventListener('abort',()=>window.cancelAnimationFrame(frame),{once:true})
  reduced.addEventListener('change',()=>{
   stop()
-  scroller.scrollTop=from+distance
- },{signal:input.signal})
+  if(current())scroller.scrollTop=from+distance
+ },options)
  const start=performance.now()
  function move(now:number){
-  if(!card.isConnected||!card.classList.contains('chosen'))return stop()
+  if(!current())return stop()
   const t=Math.max(0,now-start)
   const progress=Math.min(1,t/duration)
   const settle=Math.min(1,Math.max(0,(t-duration)/110))

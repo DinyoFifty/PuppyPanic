@@ -52,11 +52,30 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   s.lifted!.classList.toggle('outside',to<0)
  }
 
+ function scrollBounds(){
+  const viewport=window.visualViewport
+  const viewTop=viewport?.offsetTop??0
+  const viewBottom=viewTop+(viewport?.height??innerHeight)
+  const nav=table?.querySelector('.nav')?.getBoundingClientRect()
+  const hud=nav&&nav.height>0?nav.bottom:0
+  const trayRect=table?.querySelector(':scope > .reactionTray')?.getBoundingClientRect()
+  const tray=trayRect&&trayRect.height>0?trayRect.top:Infinity
+  // Safari extends the board under the toolbar with matching bottom padding.
+  const innerEnd=table&&scroller===table
+   ?table.getBoundingClientRect().bottom-(parseFloat(getComputedStyle(table).paddingBottom)||0)
+   :Infinity
+  const topEdge=Math.max(viewTop,hud)
+  const bottomEdge=Math.min(viewBottom,tray,innerEnd)
+  return {topEdge,bottomEdge,edge:Math.min(64,Math.max(0,(bottomEdge-topEdge)/3))}
+ }
+
  function paint(s:Gesture,now?:number,dropping=false){
   const bounds=rack.getBoundingClientRect()
   const x=s.x-bounds.left,y=s.y-bounds.top
   const over=x>=-18&&x<=bounds.width+18&&y>=-24&&y<=bounds.height+24
   const moved=Math.hypot(s.x-s.startX,s.y-s.startY)>4
+  // Read all geometry before moving the floating card and its neighbors.
+  const edges=now!==undefined&&over&&moved?scrollBounds():undefined
   const to=!over?-1:!moved?s.from:nearestSlot(s.centers,x,y)
   preview(s,to)
   // Travel since the last paint lets the lean follow reversals smoothly
@@ -67,10 +86,10 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const left=s.x-s.gripX,top=s.y-s.gripY-(s.touch?32:8)
   s.lifted!.style.transform=pose(left,top,s.tilt)
   if(dropping&&animate&&to>=0)dropPoint={card:s.card,to,left,top,tilt:s.tilt}
-  if(now!==undefined&&over&&moved){
-   const edge=64
-   const amount=s.y<edge&&bounds.top<0?s.y-edge:
-    s.y>innerHeight-edge&&bounds.bottom>innerHeight?s.y-innerHeight+edge:0
+  if(now!==undefined&&edges){
+   const {topEdge,bottomEdge,edge}=edges
+   const amount=edge>0?(s.y<topEdge+edge&&bounds.top<topEdge?s.y-(topEdge+edge):
+    s.y>bottomEdge-edge&&bounds.bottom>bottomEdge?s.y-(bottomEdge-edge):0):0
    if(amount){
     // Preserve the 60 Hz speed across refresh rates. Carry fractional
     // pixels for integer scrollports and cap jumps after a late frame.
@@ -186,6 +205,12 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  },{signal})
  window.addEventListener('pointerup',e=>{
   if(!g||g.touch||g.id!==e.pointerId)return
+  // A secondary release cannot place a card. Cancel if the primary
+  // button was released without a final pointermove reaching the rack.
+  if(e.button!==0){
+   if(!(e.buttons&1))cancel()
+   return
+  }
   g.x=e.clientX;g.y=e.clientY
   finish(true)
  },{signal})
@@ -232,6 +257,9 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  window.addEventListener('blur',cancel,{signal})
  // Mobile browser chrome changes the viewport height while auto-scrolling.
  scroller.addEventListener('scroll',schedule,{passive:true,signal})
+ const viewport=window.visualViewport
+ viewport?.addEventListener('resize',schedule,{passive:true,signal})
+ viewport?.addEventListener('scroll',schedule,{passive:true,signal})
  let width=rack.clientWidth
  window.addEventListener('resize',()=>{
   if(rack.clientWidth!==width)cancel()

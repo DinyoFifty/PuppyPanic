@@ -26,10 +26,19 @@ try{
   page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,220))})
   await page.goto(server.resolvedUrls.local[0])
   await page.waitForFunction(()=>window.renderFixture!==undefined)
+  await recoverySearch(page,mobile)
+  await openingHand(page,mobile)
+  await page.evaluate(()=>window.renderFixture('charmRisk'))
+  for(const slot of [0,1]){
+   await page.locator('.inhand').nth(slot).click()
+   assert.equal(await page.locator('.actionDock .dangerText').count(),1,'warn before spending a hidden bomb or its protector on Steal Charm')
+   await page.locator('.actionDock').getByRole('button',{name:'Clear selection'}).click()
+  }
   for(const width of mobile?[390]:[900,1400])await stealCharmSelection(page,width)
   if(mobile){
    await handSelection(page,'board')
    await handSelection(page,'longHand')
+   await tableShortcut(page)
   }
   for(const [w,h] of mobile?sizes.slice(0,6):sizes.slice(6)){
    for(const [width,height] of [[w,h],[h,w]]){
@@ -102,6 +111,62 @@ try{
 assert.deepEqual(failures,[])
 console.log(engine,'passed',sizes.length*2,'viewports')
 
+async function tableShortcut(page){
+ // A landscape notch leaves less room than the nominal viewport suggests.
+ await page.setViewportSize({width:736,height:390})
+ await page.evaluate(()=>{
+  for(const edge of ['left','right'])document.documentElement.style.setProperty('--safe-'+edge,'59px')
+  window.renderFixture('longHand')
+ })
+ const nav=page.locator('.nav')
+ const sound=nav.locator('.sound')
+ const start=await sound.boundingBox()
+ await page.evaluate(()=>{
+  const main=document.querySelector('main')
+  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
+  scroller.scrollTop=scroller.scrollHeight
+ })
+ const jump=nav.getByRole('button',{name:'Back to table'})
+ await jump.waitFor()
+ assert.ok(await nav.locator('button:visible').evaluateAll(buttons=>buttons.every(b=>b.scrollWidth<=b.clientWidth+1)),
+  'header labels fit with the shortcut visible')
+ assert.deepEqual(await sound.boundingBox(),start,'the shortcut must not shift the other controls')
+ await jump.press('Enter')
+ await jump.waitFor({state:'hidden'})
+ assert.ok(await page.locator('.turnSlot').evaluate(el=>el===document.activeElement))
+ await nav.locator('.roomid').waitFor()
+}
+
+async function recoverySearch(page,mobile){
+ await page.setViewportSize(mobile?{width:360,height:710}:{width:1280,height:800})
+ await page.evaluate(()=>window.renderFixture('recover'))
+ const search=page.getByRole('searchbox')
+ const skip=page.locator('.recoveryOptions .option').filter({hasText:'Skip'})
+ await skip.click()
+ await skip.click()
+ await search.fill('mark')
+ assert.deepEqual(await search.evaluate(el=>[el.parentElement,el].map(item=>getComputedStyle(item).outlineStyle)),
+  ['solid','none'],'one focus ring surrounds the search icon and input together')
+ const remove=page.getByRole('button',{name:'Remove Skip',exact:true})
+ assert.equal(await remove.count(),2,'both copies stay visible when the search changes')
+ await remove.first().click()
+ assert.equal(await remove.count(),1)
+ await page.locator('.recoveryOptions .option').filter({hasText:'Mark'}).click()
+ await search.fill('missing')
+ assert.equal(await page.getByRole('button',{name:'Remove Mark'}).count(),1)
+ await page.getByRole('button',{name:'Recover 2 / 2'}).click()
+ assert.equal(await page.evaluate(()=>window.lastChoice?.v),'skip,mark')
+}
+
+async function openingHand(page,mobile){
+ for(const [width,height] of mobile?[[390,844],[430,932]]:[[1280,720],[1366,768],[1280,800],[1440,900]]){
+  await page.setViewportSize({width,height})
+  await page.evaluate(async()=>{window.renderFixture('board');window.scrollTo(0,0);await document.fonts.ready})
+  const last=await page.locator('.inhand').last().boundingBox()
+  assert.ok(last.y+last.height<=height-4,'show eight starting cards at '+width+'×'+height+', bottom '+(last.y+last.height))
+ }
+}
+
 async function stealCharmSelection(page,width){
  await page.setViewportSize({width,height:820})
  await page.evaluate(async()=>{
@@ -122,6 +187,13 @@ async function stealCharmSelection(page,width){
   await dock.waitFor({state:'detached'})
   assert.deepEqual(await page.evaluate(()=>window.lastChoice),{action:'play',slots:count===1?[5]:[5,6],v:'disguise'})
  }
+ await dogs.first().click()
+ await dogs.last().click()
+ await dock.locator('.chooseTarget').click()
+ await page.locator('.targets .option').last().click()
+ await dock.getByRole('button',{name:'Steal Charm · Ask by name'}).click()
+ await dock.waitFor({state:'detached'})
+ assert.equal(await page.evaluate(()=>window.lastChoice.target),'p9','keep the chosen rival when asking by name')
 }
 
 async function handSelection(page,screen){
@@ -171,6 +243,11 @@ async function handSelection(page,screen){
   assert.ok(row.y+row.height>=600&&row.y+row.height<=627,'third row settles just above the bottom')
   await checkPrompt()
   await page.emulateMedia({reducedMotion:'reduce'})
+  const jump=page.getByRole('button',{name:'Back to table'})
+  await jump.tap()
+  await page.waitForFunction(()=>window.scrollY===0&&document.querySelector('main').scrollTop===0)
+  await jump.waitFor({state:'hidden'})
+  assert.equal(await third.getAttribute('aria-pressed'),'true')
   return
  }
  // Tap screen coordinates so Playwright cannot scroll a clipped card back into view.

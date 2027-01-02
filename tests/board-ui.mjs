@@ -1595,6 +1595,30 @@ test('Four-card stack previews show both copies, God Dog and Twins, then all dec
  const give={...prompt,kind:'give',title:'Favor',desc:'Give four cards.',select:4,options:[{label:'Skip',v:'skip',quantity:4}]}
  assert.match(board({...r,prompt:give}),/Give 0 \/ 4/)
 })
+test('Turn guidance only points to plays highlighted in the current hand',()=>{
+ const hand=['dog4','dog4','skip'].map((k,i)=>({id:String(i),k}))
+ const players=[{...human,dead:false,count:3},...bots]
+ const turn={active:'me',players,hand,legal:[false,false,true]}
+ assert.match(board(turn),/Play teal or match gold/)
+ assert.match(board({...turn,legal:[false,false,false]}),/Tap gold to start a combo/)
+ assert.match(board({...turn,hand:hand.slice(2),legal:[true]}),/Tap a highlighted card or draw/)
+ assert.match(board({...turn,hand:[],legal:[]}),/Draw to end your turn/)
+ assert.match(board({...turn,up:true}),/Avoid drawing/)
+})
+test('A single card lights up for Steal Charm only when it can actually buy a steal',()=>{
+ const hand=['dog4','skip','clone','defuse'].map(k=>({id:k,k}))
+ const me={...human,dead:false,count:4,charm:'disguiseCharm'}
+ const props={active:'me',players:[me,...bots],hand,legal:hand.map(()=>false)}
+ const eligible=extra=>[...board({...props,...extra}).matchAll(/data-card-id="(\w+)"[^>]*aria-label="[^"]*Steal Charm/g)].map(m=>m[1])
+ assert.deepEqual(eligible({}),['dog4'])
+ assert.match(board(props),/Tap a sparkle for Steal Charm/)
+ assert.deepEqual(eligible({combos:true}),['dog4','skip'])
+ assert.deepEqual(eligible({active:'a'}),[])
+ assert.deepEqual(eligible({waiting:'Finishing a move'}),[])
+ assert.deepEqual(eligible({players:[me,{...bots[0],count:0}]}),[])
+ assert.deepEqual(eligible({players:[me,{...bots[0],count:0,tower:2}]}),['dog4'])
+ assert.deepEqual(eligible({players:[{...me,charm:undefined},...bots]}),[])
+})
 test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{
  const hand=['skip','nope','watch','feed','alterNow','now','clone','dog4'].map(k=>({k,id:k}))
  const legal=hand.map(c=>['feed','now'].includes(c.k))
